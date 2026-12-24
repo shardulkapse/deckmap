@@ -152,8 +152,9 @@ Selecting a card opens `card-details.tsx` over the map, never over the notes. On
 - **A figure keeps its own slide**, which can differ from its card's.
 - **Dragging uses the browser's own drag and drop**, with a mouse and from 1280px. There, dragging a card no longer pans the map, but dragging the background does. On touch screens, cards still pan it.
 - **"Add to notes" does the same without dragging**, for phones and the keyboard. The note goes in the middle of the notes, or below anything already there.
-- A read-only board has neither.
-- Not done yet: clicking a note's link does nothing. It has to check that the card is in this board's map, because a note can be pasted from another board.
+- **Clicking a note's link opens its card's details at the note's slide.** Below 1280px it also switches to the Map tab. If the user has pointed the link somewhere else, it opens as an ordinary link.
+- **The card must be in this board's map.** A note can be pasted from another board, where "Slide 7" is a different PDF's slide. Card IDs are unique across all boards, so the ID is enough to tell, and the user gets a message instead of the wrong slide.
+- A read-only board has no dragging and no "Add to notes", but its links work.
 
 ### Calling Gemini
 `request_map` in `backend/boards/gemini.py`. Facts checked in December 2026.

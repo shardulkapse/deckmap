@@ -17,15 +17,15 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/base.css";
 import { Maximize, TriangleAlert, ZoomIn, ZoomOut } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type Ref, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { MapCard } from "@/components/map-card";
 import { Button } from "@/components/ui/button";
 import { type BoardMap, CARD, curve, layoutMap } from "@/lib/map-layout";
-import { cardNote } from "@/lib/note";
+import { cardNote, type Source } from "@/lib/note";
 import { weakSpotsByCard } from "@/lib/weak-spots";
 import { CardDetails } from "./card-details";
 import { usePdf } from "./slide";
-import { draggableNote, type ToNotes, useCanDrag } from "./to-notes";
+import { draggableNote, type ShowSource, type ToNotes, useCanDrag } from "./to-notes";
 
 type CardNode = Node<
   {
@@ -51,13 +51,17 @@ export default function MapView({
   boardId,
   map,
   toNotes,
+  showSourceRef,
 }: {
   boardId: string;
   map: BoardMap;
   toNotes?: ToNotes;
+  showSourceRef: Ref<ShowSource>;
 }) {
   const canDrag = useCanDrag();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selection, setSelection] = useState<{ id: string; source?: Source } | null>(null);
+  const [visits, setVisits] = useState(0); // Opens the details afresh for each link clicked.
+  const selectedId = selection?.id ?? null;
   const [showWeak, setShowWeak] = useState(false);
   const placed = useMemo(() => layoutMap(map), [map]);
   const weakSpots = useMemo(() => weakSpotsByCard(map), [map]);
@@ -67,23 +71,36 @@ export default function MapView({
   const detailsRef = useRef<HTMLElement>(null);
   const selected = placed.cards.find(({ card }) => `${card.id}` === selectedId);
 
-  // Moves the map if the card is cut off, or would be covered by its details.
+  useImperativeHandle(
+    showSourceRef,
+    () => (source) => {
+      if (!map.cards.some((card) => card.id === source.card)) return false;
+      setSelection({ id: `${source.card}`, source });
+      setVisits((count) => count + 1);
+      return true;
+    },
+    [map],
+  );
+
+  // Moves the map if the card is out of view, or would be covered by its details.
   useEffect(() => {
     if (!selected || !flowRef.current || !paneRef.current || !detailsRef.current) return;
-    const free =
-      detailsRef.current.getBoundingClientRect().left -
-      paneRef.current.getBoundingClientRect().left;
+    const pane = paneRef.current.getBoundingClientRect();
+    const free = detailsRef.current.getBoundingClientRect().left - pane.left;
     const { x, y, zoom } = flowRef.current.getViewport();
     if (free <= 0) return; // On a phone the details take the whole pane.
-    const left = x + selected.x * zoom;
-    // The left edge wins if there isn't room for both.
-    const wanted = Math.max(16, Math.min(left, free - 16 - CARD.width * zoom));
-    if (wanted !== left) void flowRef.current.setViewport({ x: x + wanted - left, y, zoom });
-  }, [selected]);
+    // How far to move so that it fits. The first edge wins if there isn't room for both.
+    const shift = (start: number, size: number, room: number, margin: number) =>
+      Math.max(margin, Math.min(start, room - margin - size * zoom)) - start;
+    const right = shift(x + selected.x * zoom, CARD.width, free, 16);
+    // Clear of the buttons in the corners.
+    const down = shift(y + selected.y * zoom, CARD.height, pane.height, 72);
+    if (right || down) void flowRef.current.setViewport({ x: x + right, y: y + down, zoom });
+  }, [selected, visits]);
 
   function close() {
     paneRef.current?.querySelector<HTMLElement>(`.react-flow__node[data-id="${selectedId}"]`)?.focus();
-    setSelectedId(null);
+    setSelection(null);
   }
 
   const { nodes, edges } = useMemo(() => {
@@ -161,7 +178,9 @@ export default function MapView({
         onNodesChange={(changes) => {
           for (const change of changes) {
             if (change.type !== "select") continue;
-            setSelectedId((id) => (change.selected ? change.id : id === change.id ? null : id));
+            setSelection((current) =>
+              change.selected ? { id: change.id } : current?.id === change.id ? null : current,
+            );
           }
         }}
         fitView
@@ -190,7 +209,7 @@ export default function MapView({
               className="bg-card aria-pressed:border-warning"
               onClick={() => {
                 setShowWeak(!showWeak);
-                setSelectedId(null);
+                setSelection(null);
               }}
             >
               <TriangleAlert strokeWidth={1.5} className="text-warning" />
@@ -202,9 +221,10 @@ export default function MapView({
       </ReactFlow>
       {selected && (
         <CardDetails
-          key={selectedId}
+          key={`${selectedId}/${visits}`}
           ref={detailsRef}
           card={selected.card}
+          openAt={selection?.source?.slide ?? selected.card.slide}
           weakSpots={weakSpots.get(selected.card.id) ?? []}
           openPdf={openPdf}
           toNotes={toNotes}

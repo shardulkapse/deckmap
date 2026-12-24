@@ -3,8 +3,11 @@ import type { MapCard } from "./map-layout.ts";
 
 type Figure = MapCard["figures"][number];
 
+/** Where something in the notes came from. */
+export type Source = { card: number; slide: number };
+
 /** Something from the map on its way into the notes. */
-export type Note = { text: string; card: number; slide: number };
+export type Note = Source & { text: string };
 
 export const cardNote = ({ id, title, slide }: MapCard): Note => ({
   text: title,
@@ -19,9 +22,11 @@ export const figureNote = (card: MapCard, { value, label, slide }: Figure): Note
   slide,
 });
 
+const slideLink = (slide: number) => `Slide ${slide}`;
+
 /** A box for Excalidraw's `convertToExcalidrawElements`. It grows to fit its text. */
 export function noteBox({ text, card, slide }: Note) {
-  const tag = `Slide ${slide}`;
+  const tag = slideLink(slide);
   const customData = { card, slide };
   return {
     type: "rectangle",
@@ -39,6 +44,21 @@ export function noteBox({ text, card, slide }: Note) {
       customData, // The text can be taken out of its box.
     },
   } as const;
+}
+
+/** What a link in the notes stands for, or null if it is an ordinary link. */
+export function noteSource({
+  link,
+  customData,
+}: {
+  link: string | null;
+  customData?: Record<string, unknown>;
+}): Source | null {
+  const { card, slide } = customData ?? {};
+  if (!Number.isInteger(card) || !Number.isInteger(slide)) return null;
+  // The user can point the link somewhere else, and customData would stay behind.
+  if (link !== slideLink(slide as number)) return null;
+  return { card, slide } as Source;
 }
 
 type Box = { x: number; y: number; width: number; height: number };

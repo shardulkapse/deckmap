@@ -71,14 +71,14 @@ Run the backend and frontend tests, the lint and the build before calling a chan
 2. Done: Clerk sign-in with token checks in Django, and a canvas that saves and reopens
 3. Done: PDF upload, map generation and validation
 4. Done: map view, card details, source slides and weak spots
-5. Dragging cards into notes
+5. Done: dragging cards into notes
 6. Notes to diagram, and image export
 7. Tests, deployment, sample board and README
 
 ### Step 5 in detail
 
 - Done: dragging a card or figure into the notes, "Add to notes", and storing the link to its slide (`frontend/src/lib/note.ts`, `frontend/src/app/boards/[id]/to-notes.tsx`, `addNote` in `canvas.tsx`).
-- Next: clicking a note's link opens its card at that slide. Then check slides in the production build.
+- Done: clicking a note's link opens its card at that slide (`openSource` in `board-view.tsx`, `showSourceRef` in `map-view.tsx`).
 
 ### Step 4 in detail
 

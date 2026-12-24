@@ -3,7 +3,7 @@
 import { Check, Plus } from "lucide-react";
 import { type DragEvent, useEffect, useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
-import type { Note } from "@/lib/note";
+import type { Note, Source } from "@/lib/note";
 
 /** Puts a note on the canvas: at a point in the window, or in the middle of what is showing. */
 export type AddNote = (note: Note, at?: { clientX: number; clientY: number }) => void;
@@ -14,6 +14,9 @@ export type ToNotes = {
   /** Remembers what is being dragged, until it is null. */
   drag: (note: Note | null) => void;
 };
+
+/** Shows a source on the map. Returns false if its card isn't on this map. */
+export type ShowSource = (source: Source) => boolean;
 
 /** Marks a drag as ours. The note itself stays in the page, so other pages can't send one. */
 export const NOTE_DRAG = "application/x-deckmap-note";

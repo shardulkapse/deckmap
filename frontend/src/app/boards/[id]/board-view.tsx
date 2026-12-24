@@ -18,7 +18,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { errorMessage } from "@/lib/api";
 import type { Autosave, SaveStatus } from "@/lib/autosave";
-import type { Note } from "@/lib/note";
+import type { Note, Source } from "@/lib/note";
 import { RenameDialog } from "../rename-dialog";
 import { MapPane } from "./map-pane";
 import { useMapProgress } from "./map-status";
@@ -33,7 +33,7 @@ import {
   renameSession,
   type Session,
 } from "./session";
-import { type AddNote, NOTE_DRAG, type ToNotes } from "./to-notes";
+import { type AddNote, NOTE_DRAG, type ShowSource, type ToNotes } from "./to-notes";
 
 const Canvas = dynamic(() => import("./canvas"), {
   ssr: false,
@@ -61,6 +61,8 @@ function OpenBoard({ sessionKey, boardId }: { sessionKey: string; boardId: strin
   const { progress, retry } = useMapProgress(boardId, isOpen);
   const addNoteRef = useRef<AddNote>(null);
   const draggedRef = useRef<Note>(null);
+  const showSourceRef = useRef<ShowSource>(null);
+  const [tab, setTab] = useState("map");
   const [toNotes] = useState<ToNotes>(() => ({
     add: (...args) => addNoteRef.current?.(...args),
     drag: (note) => {
@@ -116,6 +118,18 @@ function OpenBoard({ sessionKey, boardId }: { sessionKey: string; boardId: strin
   // over newer ones. So take it away, and open the board again on return.
   useLayoutEffect(() => () => setOpened(null), []);
 
+  /** Returns what to tell the user if it can't be opened. */
+  function openSource(source: Source) {
+    if (progress.status !== "none") {
+      if (!showSourceRef.current) return "The map isn’t ready, so this slide can’t be opened yet.";
+      if (showSourceRef.current(source)) {
+        setTab("map");
+        return null;
+      }
+    }
+    return "This note came from another board, so its slide isn’t here.";
+  }
+
   function openAgain() {
     setOpened(null);
     setLoads((count) => count + 1);
@@ -156,6 +170,8 @@ function OpenBoard({ sessionKey, boardId }: { sessionKey: string; boardId: strin
         />
       )}
       <Panes
+        tab={tab}
+        onTabChange={setTab}
         map={
           // A board without a PDF is only notes.
           progress.status !== "none" && (
@@ -164,6 +180,7 @@ function OpenBoard({ sessionKey, boardId }: { sessionKey: string; boardId: strin
               progress={progress}
               onRetry={retry}
               toNotes={session.autosave ? toNotes : undefined}
+              showSourceRef={showSourceRef}
             />
           )
         }
@@ -176,6 +193,7 @@ function OpenBoard({ sessionKey, boardId }: { sessionKey: string; boardId: strin
             onReady={(addNote) => {
               addNoteRef.current = addNote;
             }}
+            onOpenSource={openSource}
           />
         }
         onDropNote={(at) => {
@@ -191,10 +209,14 @@ function OpenBoard({ sessionKey, boardId }: { sessionKey: string; boardId: strin
  * place and keep their size, so switching tabs resets neither of them.
  */
 function Panes({
+  tab,
+  onTabChange,
   notes,
   map,
   onDropNote,
 }: {
+  tab: string;
+  onTabChange: (tab: string) => void;
   notes: ReactNode;
   map: ReactNode;
   onDropNote: (at: { clientX: number; clientY: number }) => void;
@@ -203,7 +225,7 @@ function Panes({
   const pane =
     "col-start-1 row-start-1 min-h-0 min-w-0 max-xl:data-[state=inactive]:invisible max-xl:data-[state=inactive]:[content-visibility:hidden]";
   return (
-    <Tabs defaultValue="map" className="min-h-0 flex-1 gap-0">
+    <Tabs value={tab} onValueChange={onTabChange} className="min-h-0 flex-1 gap-0">
       {map && (
         <TabsList className="mx-4 my-2 w-auto sm:mx-6 xl:hidden">
           <TabsTrigger value="map">Map</TabsTrigger>

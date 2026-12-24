@@ -2,35 +2,36 @@
 
 import { useAuth } from "@clerk/nextjs";
 import dynamic from "next/dynamic";
-import { useEffect, useState } from "react";
+import { type Ref, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, errorMessage } from "@/lib/api";
 import type { BoardMap } from "@/lib/map-layout";
 import type { MapProgress } from "@/lib/map-progress";
 import { MapStatus } from "./map-status";
-import type { ToNotes } from "./to-notes";
+import type { ShowSource, ToNotes } from "./to-notes";
 
 const MapView = dynamic(() => import("./map-view"), { ssr: false, loading: LoadingMap });
+
+type NotesProps = { toNotes?: ToNotes; showSourceRef: Ref<ShowSource> };
 
 /** The map, or what is happening with it. */
 export function MapPane({
   boardId,
   progress,
   onRetry,
-  toNotes,
+  ...notes
 }: {
   boardId: string;
   progress: MapProgress;
   onRetry: () => void;
-  toNotes?: ToNotes;
-}) {
+} & NotesProps) {
   if (progress.status === "checking") return <LoadingMap />;
-  if (progress.status === "ready") return <ReadyMap boardId={boardId} toNotes={toNotes} />;
+  if (progress.status === "ready") return <ReadyMap boardId={boardId} {...notes} />;
   return <MapStatus progress={progress} onRetry={onRetry} />;
 }
 
-function ReadyMap({ boardId, toNotes }: { boardId: string; toNotes?: ToNotes }) {
+function ReadyMap({ boardId, ...notes }: { boardId: string } & NotesProps) {
   const { getToken } = useAuth();
   const [loaded, setLoaded] = useState<{ map: BoardMap } | { error: unknown } | null>(null);
   const [loads, setLoads] = useState(0);
@@ -52,7 +53,7 @@ function ReadyMap({ boardId, toNotes }: { boardId: string; toNotes?: ToNotes }) 
 
   if (!loaded) return <LoadingMap />;
   if ("map" in loaded) {
-    return <MapView boardId={boardId} map={loaded.map} toNotes={toNotes} />;
+    return <MapView boardId={boardId} map={loaded.map} {...notes} />;
   }
   return (
     <div

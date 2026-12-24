@@ -10,8 +10,8 @@ import {
 import "@excalidraw/excalidraw/index.css";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { useTheme } from "next-themes";
-import { useLayoutEffect } from "react";
-import { freeSpot, noteBox } from "@/lib/note";
+import { useLayoutEffect, useRef } from "react";
+import { freeSpot, noteBox, noteSource, type Source } from "@/lib/note";
 import type { Scene } from "./scene";
 import type { AddNote } from "./to-notes";
 
@@ -22,14 +22,18 @@ export default function Canvas({
   readOnly,
   onChange,
   onReady,
+  onOpenSource,
 }: {
   title: string;
   scene: Scene;
   readOnly: boolean;
   onChange: (scene: Scene) => void;
   onReady: (addNote: AddNote) => void;
+  /** Returns what to tell the user if the source can't be opened. */
+  onOpenSource: (source: Source) => string | null;
 }) {
   const { resolvedTheme } = useTheme();
+  const apiRef = useRef<ExcalidrawImperativeAPI>(null);
 
   // The browser's Back button leaves without ending a note that is being typed.
   // Excalidraw would then end it after shutting down, and throw an error. A
@@ -47,10 +51,16 @@ export default function Canvas({
       name={title.replace(/[\\/:*?"<>|]/g, "-")}
       initialData={{ ...scene, scrollToContent: true }}
       onChange={(elements, appState) => onChange({ elements, appState })}
-      excalidrawAPI={(api) => onReady((note, at) => void addNote(api, note, at))}
+      excalidrawAPI={(api) => {
+        apiRef.current = api;
+        onReady((note, at) => void addNote(api, note, at));
+      }}
       onLinkOpen={(element, event) => {
-        // "Slide 7" isn't a web address. Step 5b opens the slide here.
-        if (element.customData?.slide) event.preventDefault();
+        const source = noteSource(element);
+        if (!source) return;
+        event.preventDefault(); // "Slide 7" isn't a web address.
+        const problem = onOpenSource(source);
+        if (problem) apiRef.current?.setToast({ message: problem, closable: true });
       }}
       viewModeEnabled={readOnly}
       theme={resolvedTheme === "dark" ? "dark" : "light"}

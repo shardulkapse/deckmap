@@ -22,6 +22,7 @@ type Figure = MapCard["figures"][number];
 /** What is behind a card. Covers part of the map, or all of it on a phone. */
 export function CardDetails({
   card,
+  openAt,
   weakSpots,
   openPdf,
   toNotes,
@@ -29,6 +30,8 @@ export function CardDetails({
   ref,
 }: {
   card: MapCard;
+  /** The slide to show first. */
+  openAt: number;
   weakSpots: CardWeakSpot[];
   openPdf: ReturnType<typeof usePdf>;
   toNotes?: ToNotes;
@@ -36,7 +39,7 @@ export function CardDetails({
   ref: Ref<HTMLElement>;
 }) {
   // A figure can come from another slide than its card.
-  const [slide, setSlide] = useState(card.slide);
+  const [slide, setSlide] = useState(openAt);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const slideRef = useRef<HTMLDivElement>(null);
 
