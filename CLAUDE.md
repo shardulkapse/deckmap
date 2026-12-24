@@ -78,7 +78,7 @@ Run the backend and frontend tests, the lint and the build before calling a chan
 ### Step 3 in detail
 
 - Done: upload backend. `POST /api/boards` checks the PDF (`backend/boards/pdf.py`), stores it (`backend/boards/storage.py`) and creates the board, document and slides.
-- Upload screen on `/boards`
+- Done: upload screen on `/boards` (`frontend/src/app/boards/new-board.tsx`). Closing the dialog cancels the upload.
 - Map tables, and validation of the AI's output
 - Processing: claim, Gemini call, daily limits
 - Processing status on the board

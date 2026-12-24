@@ -128,7 +128,9 @@
     @apply font-sans;
   }
   /* Tailwind 4 gives buttons the default arrow. */
-  button:not(:disabled) {
+  button:not(:disabled),
+  input[type="file"]:not(:disabled),
+  input[type="file"]:not(:disabled)::file-selector-button {
     cursor: pointer;
   }
 }

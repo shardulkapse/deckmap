@@ -10,22 +10,30 @@ export class ApiError extends Error {
 
 /**
  * Calls Django as the signed-in user. Pass `getToken` from Clerk's `useAuth`:
- * tokens are short-lived, so each request gets its own.
+ * tokens are short-lived, so each request gets its own. A `FormData` body is sent
+ * as a form, and anything else as JSON.
  */
 export async function api<T>(
   getToken: () => Promise<string | null>,
   path: string,
-  { method = "GET", body }: { method?: string; body?: unknown } = {},
+  {
+    method = "GET",
+    body,
+    signal,
+  }: { method?: string; body?: unknown; signal?: AbortSignal } = {},
 ): Promise<T> {
   const headers = new Headers();
   const token = await getToken();
   if (token) headers.set("Authorization", `Bearer ${token}`);
-  if (body !== undefined) headers.set("Content-Type", "application/json");
+  // The browser sets a form's Content-Type, because it has to name the boundary.
+  const isForm = body instanceof FormData;
+  if (body !== undefined && !isForm) headers.set("Content-Type", "application/json");
 
   const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api${path}`, {
     method,
     headers,
-    body: JSON.stringify(body),
+    body: isForm ? body : JSON.stringify(body),
+    signal,
   });
   // Some answers have no JSON: a delete, or an error page.
   const data = await response.json().catch(() => null);

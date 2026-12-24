@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, errorMessage } from "@/lib/api";
 import { BoardRow } from "./board-row";
+import { NewBoard } from "./new-board";
 
 export type BoardSummary = {
   id: string;
@@ -80,9 +81,12 @@ function Boards() {
       )}
       {!boards && !error && <LoadingRows />}
       {boards?.length === 0 && (
-        <p className="rounded-xl border border-dashed px-6 py-12 text-center text-muted-foreground">
-          No boards yet
-        </p>
+        <div className="flex flex-col items-center gap-4 rounded-xl border border-dashed px-6 py-12 text-center">
+          <p className="text-muted-foreground">
+            No boards yet. Upload a PDF to make your first one.
+          </p>
+          <NewBoard variant="outline" />
+        </div>
       )}
       {boards && boards.length > 0 && (
         <ul className="divide-y rounded-xl border bg-card">
