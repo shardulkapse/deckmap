@@ -16,7 +16,7 @@ const newsreader = Newsreader({
 });
 
 export const metadata: Metadata = {
-  title: "Deckmap",
+  title: { default: "Deckmap", template: "%s · Deckmap" },
   description: "Notes beside a map of your document",
 };
 
@@ -30,7 +30,11 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <body className="flex min-h-full flex-col">
         <ThemeProvider attribute="class" disableTransitionOnChange>
-          <ClerkProvider appearance={{ theme: shadcn }}>
+          <ClerkProvider
+            appearance={{ theme: shadcn }}
+            signInFallbackRedirectUrl="/boards"
+            signUpFallbackRedirectUrl="/boards"
+          >
             <header className="flex h-14 items-center gap-2 border-b bg-card px-4 sm:px-6">
               <Link href="/" className="mr-auto font-heading text-xl font-medium">
                 Deckmap

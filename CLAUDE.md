@@ -80,6 +80,5 @@ Run the backend tests, the lint and the build before calling a change finished.
 - Done: Clerk token check in Django (`backend/users/authentication.py`; rules in `docs/schema-and-api.md`)
 - Done: Clerk sign-in in Next.js, sending the token to Django
 - Done: board endpoints (list, open, rename, delete, save scene) with ownership tests (`backend/boards/views.py`). `GET /api/sample` waits until step 7, when there is a sample to return.
-- Next: the board list screen
-- Then: the Excalidraw canvas with autosave and handling for the 409 conflict
-- `frontend/src/app/api-status.tsx` is temporary. Remove it when the board list exists.
+- Done: the board list at `/boards`, with rename and delete. `frontend/src/lib/api.ts` makes every call to Django.
+- Next: the Excalidraw canvas at `/boards/[id]` with autosave and handling for the 409 conflict. Link the board titles to it. A new board's scene is `{}`.

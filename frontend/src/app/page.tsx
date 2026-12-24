@@ -1,5 +1,4 @@
-import { SignUpCta } from "@/components/auth-controls";
-import { ApiStatus } from "./api-status";
+import { HomeCta } from "@/components/auth-controls";
 
 export default function Home() {
   return (
@@ -11,9 +10,8 @@ export default function Home() {
         <p className="max-w-md text-balance text-muted-foreground">
           Deckmap links the main points and flags claims with no evidence
         </p>
-        <SignUpCta />
+        <HomeCta />
       </div>
-      <ApiStatus />
     </main>
   );
 }
