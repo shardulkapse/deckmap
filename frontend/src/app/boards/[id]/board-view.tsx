@@ -15,10 +15,12 @@ import {
 } from "react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { errorMessage } from "@/lib/api";
 import type { Autosave, SaveStatus } from "@/lib/autosave";
 import { RenameDialog } from "../rename-dialog";
-import { MapStatus, useMapProgress } from "./map-status";
+import { MapPane } from "./map-pane";
+import { useMapProgress } from "./map-status";
 import { copyScene } from "./scene";
 import {
   changeScene,
@@ -53,8 +55,8 @@ function OpenBoard({ sessionKey, boardId }: { sessionKey: string; boardId: strin
   >(null);
   const [loads, setLoads] = useState(0);
   const title = opened && "title" in opened ? opened.title : null;
-  const editable = opened !== null && "session" in opened && opened.session.autosave !== null;
-  const { progress, retry } = useMapProgress(boardId, editable);
+  const isOpen = opened !== null && "session" in opened;
+  const { progress, retry } = useMapProgress(boardId, isOpen);
 
   // The page's metadata can't do this: only the browser has the board.
   useEffect(() => {
@@ -126,14 +128,9 @@ function OpenBoard({ sessionKey, boardId }: { sessionKey: string; boardId: strin
             }}
           />
         )}
-        <div className="ml-auto flex shrink-0 gap-4">
+        <div className="ml-auto shrink-0">
           {session.autosave ? (
-            <>
-              <p role="status" className="text-sm text-muted-foreground empty:hidden">
-                {progress.status === "ready" && "Map ready"}
-              </p>
-              <SaveState autosave={session.autosave} />
-            </>
+            <SaveState autosave={session.autosave} />
           ) : (
             <p className="text-sm text-muted-foreground">View only</p>
           )}
@@ -148,24 +145,68 @@ function OpenBoard({ sessionKey, boardId }: { sessionKey: string; boardId: strin
           }}
         />
       )}
-      {session.autosave && <MapStatus progress={progress} onRetry={retry} />}
-      <div
-        className="min-h-0 flex-1"
-        // Excalidraw's settings don't cover this: a dropped drawing would replace the notes.
-        onDropCapture={(event) => {
-          if (!event.dataTransfer.types.includes("Files")) return;
-          event.preventDefault();
-          event.stopPropagation();
-        }}
-      >
-        <Canvas
-          title={opened.title}
-          scene={copyScene(session.scene)}
-          readOnly={!session.autosave}
-          onChange={(scene) => changeScene(session, scene)}
-        />
-      </div>
+      <Panes
+        map={
+          // A board without a PDF is only notes.
+          progress.status !== "none" && (
+            <MapPane boardId={boardId} progress={progress} onRetry={retry} />
+          )
+        }
+        notes={
+          <Canvas
+            title={opened.title}
+            scene={copyScene(session.scene)}
+            readOnly={!session.autosave}
+            onChange={(scene) => changeScene(session, scene)}
+          />
+        }
+      />
     </>
+  );
+}
+
+/**
+ * Notes and map side by side, or as tabs where there isn't room. Both always stay in
+ * place and keep their size, so switching tabs resets neither of them.
+ */
+function Panes({ notes, map }: { notes: ReactNode; map: ReactNode }) {
+  // Some of Excalidraw's buttons ignore `invisible`, which content-visibility hides.
+  const pane =
+    "col-start-1 row-start-1 min-h-0 min-w-0 max-xl:data-[state=inactive]:invisible max-xl:data-[state=inactive]:[content-visibility:hidden]";
+  return (
+    <Tabs defaultValue="map" className="min-h-0 flex-1 gap-0">
+      {map && (
+        <TabsList className="mx-4 my-2 w-auto sm:mx-6 xl:hidden">
+          <TabsTrigger value="map">Map</TabsTrigger>
+          <TabsTrigger value="notes">Notes</TabsTrigger>
+        </TabsList>
+      )}
+      <div
+        className={`grid min-h-0 flex-1 grid-cols-1 grid-rows-1 ${
+          // Under 730px, Excalidraw switches to its phone layout.
+          map ? "xl:grid-cols-[minmax(730px,1fr)_minmax(0,1fr)]" : ""
+        }`}
+      >
+        <TabsContent
+          forceMount
+          value="notes"
+          className={map ? pane : "min-h-0 min-w-0"}
+          // Excalidraw's settings don't cover this: a dropped drawing would replace the notes.
+          onDropCapture={(event) => {
+            if (!event.dataTransfer.types.includes("Files")) return;
+            event.preventDefault();
+            event.stopPropagation();
+          }}
+        >
+          {notes}
+        </TabsContent>
+        {map && (
+          <TabsContent forceMount value="map" className={`${pane} xl:col-start-2 xl:border-l`}>
+            {map}
+          </TabsContent>
+        )}
+      </div>
+    </Tabs>
   );
 }
 

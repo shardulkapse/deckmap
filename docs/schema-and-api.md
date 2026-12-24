@@ -128,6 +128,13 @@ A failed document can be retried. `error_code` is one of:
 - While the map is being made elsewhere, the page checks every 3 seconds. The tab that started it waits for the answer to `POST /process` instead.
 - Leaving the page doesn't stop anything: Django finishes without the browser.
 
+### The map on screen
+`frontend/src/lib/map-layout.ts` places the cards, and `map-view.tsx` draws them with React Flow.
+- **No positions are stored.** dagre works them out in the browser, in columns that follow the arrows. The same map always gives the same layout, so cards can't be moved by hand. A tree wouldn't work, because links can form loops.
+- **Arrows never go behind a card.** They run level past a column of cards and only bend in the gaps between columns.
+- **It opens at a size that can be read**, even if some cards are out of view. A button shows the whole map. Selecting a card fades everything it isn't linked to.
+- **Notes and map are side by side from 1280px, and tabs below that.** The notes keep at least 730px, because Excalidraw switches to its phone layout under that. Both panes stay in place when hidden, so switching tabs resets neither.
+
 ### Calling Gemini
 `request_map` in `backend/boards/gemini.py`. Facts checked in December 2026.
 - **Model:** `gemini-helium`. It is stable and free, and Google recommends it over the other free models. It was released on 18 December 2026.
@@ -180,7 +187,7 @@ The browser sends Clerk's session token as `Authorization: Bearer <token>`. Djan
 | `POST /api/boards/{id}/process` | Start or retry processing |
 | `GET /api/boards/{id}/document` | Status for polling |
 | `GET /api/boards/{id}/map` | Cards, links, figures and weak spots |
-| `GET /api/boards/{id}/pdf-url` | Short-lived link to the PDF |
+| `GET /api/boards/{id}/pdf-url` | Link to the PDF that works for 5 minutes |
 | `POST /api/boards/{id}/diagram` | Turn selected notes into a diagram; saves nothing |
 | `GET /api/sample` | The sample board's ID |
 
@@ -194,6 +201,8 @@ The browser sends Clerk's session token as `Authorization: Bearer <token>`. Djan
 - Slides are rendered with pdf.js and image export uses Excalidraw, both in the browser.
 - Processing returns 200 with the document's `status` and `error_code`, also when it failed or another request is already working on it. A board without a PDF returns 404.
 - `GET /api/boards/{id}/document` returns the same two fields, and changes nothing. It also returns 404 for a board without a PDF.
+- `GET /api/boards/{id}/map` returns `cards`, `links` and `weak_spots`. Each card holds its figures, and slides are given by number. Links and weak spots refer to cards and figures by ID. It returns 409 until the map is ready.
+- `GET /api/boards/{id}/pdf-url` returns `url`. Django signs it without asking Neon, and the browser downloads the PDF straight from storage. Until it expires, anyone who has the link can open the PDF without signing in.
 
 ## Still open (step 3)
 - How well the real model copies figures and finds mismatches. The first real call (24 December 2026, 5 pages, 37 seconds) accepted our schema and made a good map, but that document had no figures.

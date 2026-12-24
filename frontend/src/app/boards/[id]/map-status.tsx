@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { api, ApiError, errorMessage } from "@/lib/api";
 import { type DocumentState, followMap, type MapProgress } from "@/lib/map-progress";
 
-/** Follows the board's map, starting it if needed. Leave `enabled` off for read-only boards. */
+/** Follows the board's map, starting it if needed. Turn `enabled` on once the board is open. */
 export function useMapProgress(boardId: string, enabled: boolean) {
   const { getToken } = useAuth();
   const [progress, setProgress] = useState<MapProgress>({ status: "checking" });
@@ -28,38 +28,32 @@ export function useMapProgress(boardId: string, enabled: boolean) {
   return { progress, retry: () => mapRef.current?.retry() };
 }
 
-/** The bar shown while there is no map yet. */
+/** Shown in place of the map while there isn't one yet. */
 export function MapStatus({ progress, onRetry }: { progress: MapProgress; onRetry: () => void }) {
-  const barRef = useRef<HTMLDivElement>(null);
-
-  if (["checking", "none", "ready"].includes(progress.status)) return null;
+  const paneRef = useRef<HTMLDivElement>(null);
   const problem = problemText(progress);
   return (
     <div
-      ref={barRef}
+      ref={paneRef}
       tabIndex={-1}
-      className={`flex flex-wrap items-center gap-2 border-b px-4 py-2 text-sm outline-none sm:px-6 ${
-        problem ? "bg-destructive/10" : "bg-muted"
-      }`}
+      className="mx-auto flex size-full max-w-md flex-col items-center justify-center gap-4 p-6 text-center outline-none"
     >
       {problem ? (
         <>
-          <p role="alert" className="flex-1">
-            {problem}
-          </p>
+          <p role="alert">{problem}</p>
           <Button
             variant="outline"
             onClick={() => {
               onRetry();
               // The button is about to go, which would lose keyboard focus.
-              barRef.current?.focus();
+              paneRef.current?.focus();
             }}
           >
             Try again
           </Button>
         </>
       ) : (
-        <p role="status">
+        <p role="status" className="text-muted-foreground">
           Reading your PDF and making the map. This can take a few minutes. You can start
           your notes, or leave and come back.
         </p>

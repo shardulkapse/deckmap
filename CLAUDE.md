@@ -75,13 +75,20 @@ Run the backend and frontend tests, the lint and the build before calling a chan
 6. Notes to diagram, and image export
 7. Tests, deployment, sample board and README
 
+### Step 4 in detail
+
+- Done: `GET /api/boards/{id}/map` and `GET /api/boards/{id}/pdf-url`, with ownership and sample tests.
+- Done: split screen, and the map laid out with dagre in the browser (`frontend/src/lib/map-layout.ts`, `frontend/src/app/boards/[id]/map-view.tsx`). No positions are stored. `frontend/src/components/map-card.tsx` is the card itself, for the home page to reuse.
+- Card details, source slides (pdf.js) and weak spots
+- Home page preview
+
 ### Step 3 in detail
 
 - Done: upload backend. `POST /api/boards` checks the PDF (`backend/boards/pdf.py`), stores it (`backend/boards/storage.py`) and creates the board, document and slides.
 - Done: upload screen on `/boards` (`frontend/src/app/boards/new-board.tsx`). Closing the dialog cancels the upload.
 - Done: map tables, and validation of the AI's output (`backend/boards/map_output.py`).
 - Done: processing. `POST /api/boards/{id}/process` claims the document, checks the daily limits, calls Gemini and saves the map (`backend/boards/processing.py`, `backend/boards/gemini.py`). Tried once with the real Gemini, on a PDF without figures.
-- Done: processing status on the board. Opening a board starts its map (`frontend/src/lib/map-progress.ts`, `frontend/src/app/boards/[id]/map-status.tsx`). "Map ready" in the top bar stands in for the map until step 4.
+- Done: processing status on the board. Opening a board starts its map (`frontend/src/lib/map-progress.ts`, `frontend/src/app/boards/[id]/map-status.tsx`).
 
 Gemini's free tier can't serve users in the EEA, Switzerland or the UK (terms checked December 2026). Before deploying in step 7, limit uploads to approved accounts; the public demo is the sample board.
 

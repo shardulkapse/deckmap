@@ -3,7 +3,7 @@ from pathlib import PurePath
 
 from django.core.exceptions import RequestDataTooBig
 from django.db import DataError, transaction
-from django.db.models import Q
+from django.db.models import Prefetch, Q
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.exceptions import (
@@ -19,8 +19,15 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from . import pdf, processing, storage
-from .models import Board, Document, Slide
-from .serializers import BoardSerializer, BoardSummarySerializer, SceneSerializer
+from .models import Board, CardLink, Document, Figure, Slide
+from .serializers import (
+    BoardSerializer,
+    BoardSummarySerializer,
+    CardLinkSerializer,
+    CardSerializer,
+    SceneSerializer,
+    WeakSpotSerializer,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +54,12 @@ class StorageUnavailable(APIException):
     status_code = status.HTTP_503_SERVICE_UNAVAILABLE
     default_detail = "The PDF couldn't be stored. Try again shortly."
     default_code = "storage_unavailable"
+
+
+class MapNotReady(APIException):
+    status_code = status.HTTP_409_CONFLICT
+    default_detail = "This board's map isn't ready."
+    default_code = "map_not_ready"
 
 
 class AiLimitReached(APIException):
@@ -223,3 +236,41 @@ class BoardProcess(APIView):
         # Read again: this attempt or another one may have changed it, and the board
         # may have been deleted during the call.
         return Response(processing.current_state(get_document(board)))
+
+
+class BoardMap(APIView):
+    permission_classes = [IsAuthenticatedOrReadOnly]  # For the sample, as in BoardDetail.
+
+    def get(self, request, board_id):
+        board = get_board(request, board_id, Board.objects.defer("scene"))
+        document = get_document(board)
+        if document.status != Document.Status.READY:
+            raise MapNotReady
+
+        # One query for each table, however many cards there are. Only the slides'
+        # numbers are needed, and their text can be long.
+        figures = Figure.objects.select_related("slide").defer("slide__text").order_by("id")
+        cards = (
+            document.cards.select_related("slide")
+            .defer("slide__text")
+            .prefetch_related(Prefetch("figures", figures))
+            .order_by("order")
+        )
+        # In a fixed order, because the browser's layout depends on it.
+        links = CardLink.objects.filter(from_card__document=document).order_by("id")
+        weak_spots = document.weak_spots.order_by("id")
+        return Response(
+            {
+                "cards": CardSerializer(cards, many=True).data,
+                "links": CardLinkSerializer(links, many=True).data,
+                "weak_spots": WeakSpotSerializer(weak_spots, many=True).data,
+            }
+        )
+
+
+class BoardPdfUrl(APIView):
+    permission_classes = [IsAuthenticatedOrReadOnly]  # For the sample, as in BoardDetail.
+
+    def get(self, request, board_id):
+        board = get_board(request, board_id, Board.objects.defer("scene"))
+        return Response({"url": storage.pdf_url(get_document(board).storage_key)})

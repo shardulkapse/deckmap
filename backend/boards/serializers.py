@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import Board
+from .models import Board, Card, CardLink, Figure, WeakSpot
 
 
 class BoardSummarySerializer(serializers.ModelSerializer):
@@ -26,3 +26,32 @@ class SceneSerializer(serializers.Serializer):
         if not isinstance(scene, dict) or not isinstance(scene.get("elements"), list):
             raise serializers.ValidationError("Must be an object with a list of elements.")
         return scene
+
+
+class FigureSerializer(serializers.ModelSerializer):
+    slide = serializers.IntegerField(source="slide.number")
+
+    class Meta:
+        model = Figure
+        fields = ["id", "slide", "label", "value", "confirmed"]
+
+
+class CardSerializer(serializers.ModelSerializer):
+    slide = serializers.IntegerField(source="slide.number")
+    figures = FigureSerializer(many=True)
+
+    class Meta:
+        model = Card
+        fields = ["id", "slide", "title", "explanation", "figures"]
+
+
+class CardLinkSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = CardLink
+        fields = ["id", "from_card", "to_card", "label"]
+
+
+class WeakSpotSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = WeakSpot
+        fields = ["id", "kind", "card", "figure_a", "figure_b", "explanation"]

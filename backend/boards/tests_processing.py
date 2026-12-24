@@ -3,16 +3,18 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from io import BytesIO
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 
 import urllib3
 from botocore.exceptions import EndpointConnectionError
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, connection, transaction
 from django.test import TestCase, TransactionTestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from . import gemini, processing
+from . import gemini, processing, storage
 from .models import AiCall, Board, Card, CardLink, Document, Figure, Slide, WeakSpot
 from .tests import client_for, wait_until_a_request_is_blocked
 from .tests_map_output import SLIDES, card, figure, link, mismatch, no_evidence
@@ -277,6 +279,159 @@ class DocumentStatusTests(ProcessingTestData, TestCase):
     def test_a_board_without_a_pdf(self):
         Document.objects.all().delete()
         self.assertEqual(self.status().status_code, 404)
+
+
+class MapTests(ProcessingTestData, TestCase):
+    def get_map(self, client=None):
+        client = client or client_for(self.user)
+        return client.get(f"/api/boards/{self.document.board_id}/map")
+
+    def test_the_whole_map_is_returned(self):
+        self.process()
+        first, second, third = self.document.cards.order_by("order")
+        a, b, unconfirmed = Figure.objects.order_by("id")
+        saved_link = CardLink.objects.get()
+        claim, clash = WeakSpot.objects.order_by("id")
+
+        def card_json(card, slide, title, *figures):
+            return {
+                "id": card.id,
+                "slide": slide,
+                "title": title,
+                "explanation": "Why",
+                "figures": list(figures),
+            }
+
+        def figure_json(figure, slide, value, confirmed):
+            return {
+                "id": figure.id,
+                "slide": slide,
+                "label": "Revenue",
+                "value": value,
+                "confirmed": confirmed,
+            }
+
+        def spot_json(spot, kind, card=None, figure_a=None, figure_b=None):
+            return {
+                "id": spot.id,
+                "kind": kind,
+                "card": card,
+                "figure_a": figure_a,
+                "figure_b": figure_b,
+                "explanation": "Why",
+            }
+
+        response = self.get_map()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json(),
+            {
+                "cards": [
+                    card_json(
+                        first,
+                        1,
+                        "Title",
+                        figure_json(a, 1, "£4.2m", True),
+                        figure_json(unconfirmed, 1, "£9m", False),
+                    ),
+                    card_json(second, 2, "Second"),
+                    card_json(third, 3, "Title", figure_json(b, 3, "£4.5m", True)),
+                ],
+                "links": [
+                    {
+                        "id": saved_link.id,
+                        "from_card": first.id,
+                        "to_card": second.id,
+                        "label": "supports",
+                    }
+                ],
+                "weak_spots": [
+                    spot_json(claim, "no_evidence", card=second.id),
+                    spot_json(clash, "figure_mismatch", figure_a=a.id, figure_b=b.id),
+                ],
+            },
+        )
+
+    def test_it_has_nothing_from_another_board(self):
+        self.process(self.make_document(self.other_user), self.other_user)
+        self.process()
+        body = self.get_map().json()
+        own_cards = set(self.document.cards.values_list("id", flat=True))
+        self.assertEqual({c["id"] for c in body["cards"]}, own_cards)
+        self.assertEqual(len(body["links"]), 1)
+        self.assertEqual(len(body["weak_spots"]), 2)
+
+    def test_more_cards_need_no_more_queries(self):
+        self.process()
+        slide = self.document.slides.first()
+        for order in range(3, 10):
+            extra = Card.objects.create(
+                document=self.document, slide=slide, title="More", explanation="Why", order=order
+            )
+            Figure.objects.create(
+                card=extra, slide=slide, label="Growth", value="12%", confirmed=True
+            )
+        with CaptureQueriesContext(connection) as queries:
+            self.assertEqual(len(self.get_map().json()["cards"]), 10)
+        # The board, document, cards, figures, links and weak spots.
+        self.assertEqual(len(queries), 6)
+        for query in queries:
+            self.assertNotIn('"slides"."text"', query["sql"])
+
+    def test_a_map_that_is_not_ready(self):
+        for status in ("pending", "processing", "failed"):
+            with self.subTest(status):
+                Document.objects.update(status=status)
+                self.assertEqual(self.get_map().status_code, 409)
+
+    def test_who_can_see_it(self):
+        self.process()
+        self.assertEqual(self.get_map(client_for(self.other_user)).status_code, 404)
+        self.assertEqual(self.get_map(APIClient()).status_code, 401)
+        Board.objects.filter(id=self.document.board_id).update(is_sample=True)
+        for client in (APIClient(), client_for(self.other_user)):
+            response = self.get_map(client)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(len(response.json()["cards"]), 3)
+
+    def test_a_board_without_a_pdf(self):
+        Document.objects.all().delete()
+        self.assertEqual(self.get_map().status_code, 404)
+
+
+class PdfUrlTests(ProcessingTestData, TestCase):
+    def setUp(self):
+        sign = storage.client.generate_presigned_url
+        super().setUp()  # Replaces the client.
+        # Signing happens on this machine, so this still doesn't use the network.
+        self.bucket.generate_presigned_url.side_effect = sign
+
+    def get_url(self, client=None):
+        client = client or client_for(self.user)
+        return client.get(f"/api/boards/{self.document.board_id}/pdf-url")
+
+    def test_the_link_is_short_lived_and_for_this_pdf(self):
+        Document.objects.update(storage_key="pdfs/mine.pdf")
+        response = self.get_url()
+        self.assertEqual(response.status_code, 200)
+        url = urlsplit(response.json()["url"])
+        self.assertTrue(url.path.endswith("/pdfs/mine.pdf"))
+        query = parse_qs(url.query)
+        self.assertEqual(query["X-Amz-Expires"], ["300"])
+        # The only kind of signature Neon accepts.
+        self.assertEqual(query["X-Amz-Algorithm"], ["AWS4-HMAC-SHA256"])
+
+    def test_who_can_get_one(self):
+        self.assertEqual(self.get_url(client_for(self.other_user)).status_code, 404)
+        self.assertEqual(self.get_url(APIClient()).status_code, 401)
+        self.bucket.generate_presigned_url.assert_not_called()
+        Board.objects.filter(id=self.document.board_id).update(is_sample=True)
+        for client in (APIClient(), client_for(self.other_user)):
+            self.assertEqual(self.get_url(client).status_code, 200)
+
+    def test_a_board_without_a_pdf(self):
+        Document.objects.all().delete()
+        self.assertEqual(self.get_url().status_code, 404)
 
 
 class DailyLimitTests(ProcessingTestData, TestCase):

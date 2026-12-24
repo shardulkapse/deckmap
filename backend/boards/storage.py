@@ -18,9 +18,14 @@ client = boto3.client(
     config=Config(
         connect_timeout=5,
         read_timeout=30,
+        signature_version="s3v4",  # The only one Neon accepts, also for links.
         s3={"addressing_style": "path"},  # The only style Neon supports.
     ),
 )
+
+
+# The browser downloads the PDF straight away. The rest is for clocks that disagree.
+LINK_SECONDS = 5 * 60
 
 
 class StorageError(Exception):
@@ -50,6 +55,16 @@ def load_pdf(key):
         return client.get_object(Bucket=settings.STORAGE_BUCKET, Key=key)["Body"].read()
     except (BotoCoreError, ClientError) as error:
         raise StorageError from error
+
+
+def pdf_url(key):
+    """A link that opens the file without signing in, until it expires. It is signed
+    here, without asking Neon, so having one doesn't mean the file exists."""
+    return client.generate_presigned_url(
+        "get_object",
+        Params={"Bucket": settings.STORAGE_BUCKET, "Key": key},
+        ExpiresIn=LINK_SECONDS,
+    )
 
 
 def delete_pdf(key):
