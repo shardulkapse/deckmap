@@ -1,0 +1,251 @@
+"use client";
+
+import { SignInButton, useAuth } from "@clerk/nextjs";
+import { ArrowLeft } from "lucide-react";
+import dynamic from "next/dynamic";
+import Link from "next/link";
+import { useParams, usePathname } from "next/navigation";
+import {
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { errorMessage } from "@/lib/api";
+import type { Autosave, SaveStatus } from "@/lib/autosave";
+import { copyScene } from "./scene";
+import {
+  changeScene,
+  discardSession,
+  isNotFound,
+  isSignedOut,
+  keepSession,
+  openSession,
+  type Session,
+} from "./session";
+
+const Canvas = dynamic(() => import("./canvas"), {
+  ssr: false,
+  loading: () => <Skeleton className="size-full rounded-none" />,
+});
+
+export function BoardView() {
+  const { id } = useParams<{ id: string }>();
+  const { isLoaded, userId } = useAuth();
+
+  if (!isLoaded) return <LoadingBoard />;
+  // Signed-out visitors carry on, because anyone can open the sample board.
+  const key = `${userId}/${id}`;
+  return <OpenBoard key={key} sessionKey={key} boardId={id} />;
+}
+
+function OpenBoard({ sessionKey, boardId }: { sessionKey: string; boardId: string }) {
+  const { getToken } = useAuth();
+  const [opened, setOpened] = useState<{ session: Session } | { error: unknown } | null>(null);
+  const [loads, setLoads] = useState(0);
+
+  useEffect(() => {
+    let left = false;
+    let session: Session | undefined;
+
+    // Often the last chance to save: a phone may close a tab without asking.
+    const saveIfHidden = () => {
+      if (document.visibilityState === "hidden") void session?.autosave?.flush();
+    };
+    document.addEventListener("visibilitychange", saveIfHidden);
+
+    openSession(sessionKey, boardId, getToken).then(
+      (result) => {
+        if (left) return;
+        session = result;
+        keepSession(sessionKey, result);
+        setOpened({ session: result });
+      },
+      (error) => {
+        if (!left) setOpened({ error });
+      },
+    );
+    return () => {
+      left = true;
+      document.removeEventListener("visibilitychange", saveIfHidden);
+      void session?.autosave?.flush();
+    };
+  }, [sessionKey, boardId, getToken, loads]);
+
+  // Next.js hides a page you leave rather than unmounting it. Excalidraw would
+  // come back with the notes it first loaded, and autosave would then write them
+  // over newer ones. So take it away, and open the board again on return.
+  useLayoutEffect(() => () => setOpened(null), []);
+
+  function openAgain() {
+    setOpened(null);
+    setLoads((count) => count + 1);
+  }
+
+  if (!opened) return <LoadingBoard />;
+  if ("error" in opened) return <OpenError error={opened.error} onRetry={openAgain} />;
+
+  const { session } = opened;
+  return (
+    <>
+      <div className="flex min-h-12 items-center gap-2 border-b bg-card px-4 sm:px-6">
+        <Button variant="ghost" size="icon" className="-ml-2" asChild>
+          <Link href="/boards" aria-label="Your boards">
+            <ArrowLeft strokeWidth={1.5} />
+          </Link>
+        </Button>
+        <h1 className="min-w-0 flex-1 truncate font-heading text-lg">{session.board.title}</h1>
+        {session.autosave ? (
+          <SaveState autosave={session.autosave} />
+        ) : (
+          <p className="text-sm text-muted-foreground">View only</p>
+        )}
+      </div>
+      {session.autosave && (
+        <SaveProblem
+          autosave={session.autosave}
+          onLoadNewer={() => {
+            discardSession(sessionKey);
+            openAgain();
+          }}
+        />
+      )}
+      <div
+        className="min-h-0 flex-1"
+        // Excalidraw's settings don't cover this: a dropped drawing would replace the notes.
+        onDropCapture={(event) => {
+          if (!event.dataTransfer.types.includes("Files")) return;
+          event.preventDefault();
+          event.stopPropagation();
+        }}
+      >
+        <Canvas
+          scene={copyScene(session.scene)}
+          readOnly={!session.autosave}
+          onChange={(scene) => changeScene(session, scene)}
+        />
+      </div>
+    </>
+  );
+}
+
+const useSaveStatus = (autosave: Autosave) =>
+  useSyncExternalStore(autosave.subscribe, autosave.status, autosave.status);
+
+const statusText: Record<SaveStatus, string> = {
+  saved: "Saved",
+  unsaved: "Not saved yet",
+  saving: "Saving…",
+  retrying: "Couldn’t save. Trying again…",
+  "too-large": "Not saved",
+  conflict: "Not saved",
+  gone: "Not saved",
+};
+
+function SaveState({ autosave }: { autosave: Autosave }) {
+  const status = useSaveStatus(autosave);
+  return (
+    <p
+      className={
+        status === "retrying" ? "text-sm text-destructive" : "text-sm text-muted-foreground"
+      }
+    >
+      {statusText[status]}
+    </p>
+  );
+}
+
+/** The problems that need the user to do something. */
+function SaveProblem({
+  autosave,
+  onLoadNewer,
+}: {
+  autosave: Autosave;
+  onLoadNewer: () => void;
+}) {
+  const status = useSaveStatus(autosave);
+
+  if (status === "too-large") {
+    return <Problem>This board is too large to save. Remove something to save it again.</Problem>;
+  }
+  if (status === "gone") {
+    return (
+      <Problem>This board has been deleted, so your changes can’t be saved.</Problem>
+    );
+  }
+  if (status !== "conflict") return null;
+  return (
+    <Problem>
+      <span className="flex-1">
+        This board was changed somewhere else, so your latest changes aren’t saved. Which
+        version do you want? The other one will be lost.
+      </span>
+      <Button variant="outline" onClick={onLoadNewer}>
+        Load the newer version
+      </Button>
+      <Button variant="outline" onClick={() => void autosave.keepMine()}>
+        Keep this version
+      </Button>
+    </Problem>
+  );
+}
+
+function Problem({ children }: { children: ReactNode }) {
+  return (
+    <div
+      role="alert"
+      className="flex flex-wrap items-center gap-2 border-b bg-destructive/10 px-4 py-2 text-sm sm:px-6"
+    >
+      {children}
+    </div>
+  );
+}
+
+function OpenError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+  const pathname = usePathname();
+  let message = errorMessage(error);
+  let action = (
+    <Button variant="outline" onClick={onRetry}>
+      Try again
+    </Button>
+  );
+  if (isNotFound(error)) {
+    message = "This board doesn’t exist, or it belongs to someone else.";
+    action = (
+      <Button variant="outline" asChild>
+        <Link href="/boards">Your boards</Link>
+      </Button>
+    );
+  } else if (isSignedOut(error)) {
+    message = "Sign in to open this board.";
+    action = (
+      <SignInButton mode="modal" fallbackRedirectUrl={pathname}>
+        <Button>Sign in</Button>
+      </SignInButton>
+    );
+  }
+  return (
+    <div
+      role="alert"
+      className="m-auto flex max-w-md flex-col items-center gap-4 px-4 text-center"
+    >
+      <p>{message}</p>
+      {action}
+    </div>
+  );
+}
+
+export function LoadingBoard() {
+  return (
+    <div role="status" className="flex flex-1 flex-col">
+      <span className="sr-only">Loading the board</span>
+      <div className="flex min-h-12 items-center border-b bg-card px-4 sm:px-6">
+        <Skeleton className="h-5 w-48" />
+      </div>
+      <Skeleton className="flex-1 rounded-none" />
+    </div>
+  );
+}

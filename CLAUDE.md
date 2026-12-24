@@ -60,14 +60,15 @@ From `backend/`, with `.venv` active:
 From `frontend/`:
 - `npm run dev`
 - `npm run lint`
+- `npm test` (Node's own test runner, for `src/**/*.test.ts`)
 - `npm run build`
 
-Run the backend tests, the lint and the build before calling a change finished.
+Run the backend and frontend tests, the lint and the build before calling a change finished.
 
 ## Build order
 
 1. Done: schema and API design
-2. In progress: Clerk sign-in with token checks in Django, and a canvas that saves and reopens
+2. Done: Clerk sign-in with token checks in Django, and a canvas that saves and reopens
 3. PDF upload, map generation and validation
 4. Map view, card details, source slides and weak spots
 5. Dragging cards into notes
@@ -81,4 +82,4 @@ Run the backend tests, the lint and the build before calling a change finished.
 - Done: Clerk sign-in in Next.js, sending the token to Django
 - Done: board endpoints (list, open, rename, delete, save scene) with ownership tests (`backend/boards/views.py`). `GET /api/sample` waits until step 7, when there is a sample to return.
 - Done: the board list at `/boards`, with rename and delete. `frontend/src/lib/api.ts` makes every call to Django.
-- Next: the Excalidraw canvas at `/boards/[id]` with autosave and handling for the 409 conflict. Link the board titles to it. A new board's scene is `{}`.
+- Done: the Excalidraw canvas at `/boards/[id]`, with autosave and handling for the 409 conflict (`frontend/src/lib/autosave.ts`). A new board's scene is `{}`.

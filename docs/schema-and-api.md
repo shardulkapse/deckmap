@@ -82,6 +82,8 @@ Django checks these before saving:
 - **Saves use optimistic locking.** The update only applies if `scene_version` still matches; otherwise the API returns 409. The check and the write are one SQL statement, so two saves at the same moment can't both succeed.
 - **Links from notes to sources live in the scene.** A dragged card stores its card ID and slide number in the Excalidraw element's `customData`. Card IDs stay stable because a ready map is never regenerated.
 - **Image insertion on the canvas is disabled.** It is outside the scope and would bloat autosaves.
+- **Autosave (`frontend/src/lib/autosave.ts`).** Saves 3 seconds after the first unsaved change, one save at a time, and again when the page is hidden or left. A 409 may be our own earlier save whose answer was lost, so the browser compares the server's scene with what it sent. If they differ, the user picks a version: nothing is merged or overwritten without asking.
+- **The canvas is taken away when you leave its page.** Next.js only hides pages, and Excalidraw would come back with the scene it first loaded, which autosave would then write over newer notes.
 
 ## File storage
 PDFs go in Neon Object Storage, in a private bucket, through its S3 API.

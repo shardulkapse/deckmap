@@ -6,11 +6,13 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "node --test \"src/**/*.test.ts\""
   },
   "dependencies": {
     "@clerk/nextjs": "^7.15.3",
     "@clerk/ui": "^1.48.0",
+    "@excalidraw/excalidraw": "^0.18.1",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
     "geist": "^1.10.0",

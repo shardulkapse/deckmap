@@ -2,6 +2,7 @@
 
 import { useAuth } from "@clerk/nextjs";
 import { Ellipsis } from "lucide-react";
+import Link from "next/link";
 import { type FormEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import {
   AlertDialog,
@@ -58,7 +59,14 @@ export function BoardRow({
   return (
     <li className="flex items-center gap-4 px-4 py-4">
       <div className="min-w-0 flex-1">
-        <h2 className="font-heading text-lg wrap-anywhere">{board.title}</h2>
+        <h2 className="font-heading text-lg wrap-anywhere">
+          <Link
+            href={`/boards/${board.id}`}
+            className="rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+          >
+            {board.title}
+          </Link>
+        </h2>
         <p className="text-sm text-muted-foreground">
           Edited{" "}
           <time dateTime={board.updated_at}>

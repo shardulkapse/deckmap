@@ -80,6 +80,36 @@
   --ring: #7cc9a5;
 }
 
+/* Gives Excalidraw our colours in place of its purple. It sets these itself, also
+   on .excalidraw.theme--dark, so the class is repeated to win over both. */
+.excalidraw.excalidraw.excalidraw {
+  --color-primary: var(--primary);
+  --color-primary-hover: color-mix(in oklch, var(--primary) 85%, var(--foreground));
+  --color-primary-darker: color-mix(in oklch, var(--primary) 85%, var(--foreground));
+  --color-primary-darkest: color-mix(in oklch, var(--primary) 70%, var(--foreground));
+  --color-primary-light: var(--secondary);
+  --color-primary-light-darker: var(--secondary);
+  --color-brand-hover: var(--primary);
+  --color-brand-active: var(--primary);
+  --color-surface-primary-container: var(--secondary);
+  --color-on-primary-container: var(--secondary-foreground);
+  --color-surface-high: var(--muted);
+  --color-surface-mid: var(--muted);
+  --color-surface-low: var(--muted);
+  --color-on-surface: var(--foreground);
+  --color-slider-track: var(--secondary);
+  --color-selection: var(--primary);
+  --island-bg-color: var(--popover);
+}
+/* The library: we don't store it, so anything added would be lost on reload. */
+.excalidraw.excalidraw .default-sidebar-trigger {
+  display: none;
+}
+/* In dark mode Excalidraw inverts whatever is drawn on the canvas. */
+.excalidraw.excalidraw.theme--dark.theme--dark {
+  --color-selection: var(--primary-foreground);
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
