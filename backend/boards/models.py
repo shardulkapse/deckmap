@@ -103,3 +103,117 @@ class Slide(models.Model):
 
     def __str__(self):
         return f"Slide {self.number}"
+
+class Card(models.Model):
+    """One main point of the document."""
+
+    document = models.ForeignKey(Document, on_delete=models.CASCADE, related_name="cards")
+    slide = models.ForeignKey(Slide, on_delete=models.CASCADE, related_name="cards")
+    title = models.CharField(max_length=200)
+    explanation = models.TextField()
+    order = models.PositiveSmallIntegerField()
+
+    class Meta:
+        db_table = "cards"
+
+    def __str__(self):
+        return self.title
+
+
+class CardLink(models.Model):
+    """A labelled arrow. Reads as a sentence: from_card, label, to_card."""
+
+    class Label(models.TextChoices):
+        SUPPORTS = "supports"
+        LEADS_TO = "leads to"
+        PART_OF = "part of"
+        EXAMPLE_OF = "example of"
+        CONTRASTS_WITH = "contrasts with"
+        DEPENDS_ON = "depends on"
+
+    from_card = models.ForeignKey(
+        Card,
+        on_delete=models.CASCADE,
+        related_name="links_out",
+        db_index=False,  # The unique constraint's index starts with from_card.
+    )
+    to_card = models.ForeignKey(Card, on_delete=models.CASCADE, related_name="links_in")
+    label = models.CharField(max_length=20, choices=Label.choices)
+
+    class Meta:
+        db_table = "card_links"
+        constraints = [
+            models.CheckConstraint(
+                condition=~models.Q(from_card=models.F("to_card")),
+                name="card_links_two_different_cards",
+            ),
+            models.UniqueConstraint(
+                fields=["from_card", "to_card", "label"], name="card_links_unique"
+            ),
+        ]
+
+    def __str__(self):
+        return self.label
+
+
+class Figure(models.Model):
+    """A key figure on a card."""
+
+    card = models.ForeignKey(Card, on_delete=models.CASCADE, related_name="figures")
+    # The slide the figure is cited from, which can differ from the card's.
+    slide = models.ForeignKey(Slide, on_delete=models.CASCADE, related_name="figures")
+    label = models.CharField(max_length=200)
+    # Text, because it is matched against the printed string, such as "£4.2m".
+    value = models.CharField(max_length=100)
+    # Whether the value was found in the slide's text. No default, so that code
+    # saving a figure has to say.
+    confirmed = models.BooleanField()
+
+    class Meta:
+        db_table = "figures"
+
+    def __str__(self):
+        return f"{self.label}: {self.value}"
+
+
+class WeakSpot(models.Model):
+    class Kind(models.TextChoices):
+        NO_EVIDENCE = "no_evidence"
+        FIGURE_MISMATCH = "figure_mismatch"
+
+    document = models.ForeignKey(
+        Document, on_delete=models.CASCADE, related_name="weak_spots"
+    )
+    kind = models.CharField(max_length=20, choices=Kind.choices)
+    card = models.ForeignKey(
+        Card, on_delete=models.CASCADE, null=True, related_name="weak_spots"
+    )
+    # "+" means no reverse lookup from a figure, which nothing needs.
+    figure_a = models.ForeignKey(
+        Figure, on_delete=models.CASCADE, null=True, related_name="+"
+    )
+    figure_b = models.ForeignKey(
+        Figure, on_delete=models.CASCADE, null=True, related_name="+"
+    )
+    explanation = models.TextField()
+
+    class Meta:
+        db_table = "weak_spots"
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(kind="no_evidence", card__isnull=False)
+                | models.Q(
+                    kind="figure_mismatch",
+                    figure_a__isnull=False,
+                    figure_b__isnull=False,
+                ),
+                name="weak_spots_kind_has_its_subject",
+            ),
+            models.CheckConstraint(
+                condition=~models.Q(figure_a=models.F("figure_b")),
+                name="weak_spots_two_different_figures",
+            ),
+        ]
+
+    def __str__(self):
+        return self.kind

@@ -16,7 +16,7 @@ from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 from rest_framework.test import APIClient
 
 from . import pdf
-from .models import Board, Document, Slide
+from .models import Board, Card, CardLink, Document, Figure, Slide, WeakSpot
 
 OLD_SCENE = {"elements": [{"id": "old"}]}
 NEW_SCENE = {"elements": [{"id": "new"}]}
@@ -449,3 +449,79 @@ class UploadTests(TestCase):
         with self.assertLogs("boards.storage", "ERROR"):
             self.assertEqual(self.client.delete(url).status_code, 204)
         self.assertEqual(Board.objects.count(), 0)
+
+class MapModelTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        user = get_user_model().objects.create(clerk_user_id="user_a")
+        cls.board = Board.objects.create(owner=user, title="Notes")
+        cls.document = Document.objects.create(
+            board=cls.board, filename="a.pdf", storage_key="a", page_count=1
+        )
+        slide = Slide.objects.create(document=cls.document, number=1, text="12% and 15%")
+        cls.a, cls.b = (
+            Card.objects.create(
+                document=cls.document, slide=slide, title=title, explanation="Why", order=order
+            )
+            for order, title in enumerate(["A", "B"])
+        )
+        cls.first, cls.second = (
+            Figure.objects.create(
+                card=cls.a, slide=slide, label="Growth", value=value, confirmed=True
+            )
+            for value in ("12%", "15%")
+        )
+
+    def assert_refused(self, constraint, model, **fields):
+        with self.assertRaisesMessage(IntegrityError, constraint), transaction.atomic():
+            model.objects.create(**fields)
+
+    def add_spot(self, kind, **fields):
+        return WeakSpot.objects.create(document=self.document, kind=kind, **fields)
+
+    def test_a_link_joins_two_different_cards_once_per_label(self):
+        CardLink.objects.create(from_card=self.a, to_card=self.b, label="supports")
+        CardLink.objects.create(from_card=self.a, to_card=self.b, label="leads to")
+        CardLink.objects.create(from_card=self.b, to_card=self.a, label="supports")
+        self.assert_refused(
+            "card_links_unique", CardLink, from_card=self.a, to_card=self.b, label="supports"
+        )
+        self.assert_refused(
+            "card_links_two_different_cards",
+            CardLink, from_card=self.a, to_card=self.a, label="supports",
+        )
+
+    def test_a_weak_spot_has_what_its_kind_needs(self):
+        self.add_spot("no_evidence", card=self.a)
+        self.add_spot("figure_mismatch", figure_a=self.first, figure_b=self.second)
+        cases = [
+            {"kind": "no_evidence"},
+            {"kind": "figure_mismatch", "card": self.a},
+            {"kind": "figure_mismatch", "figure_a": self.first},
+            {"kind": "figure_mismatch", "figure_b": self.first},
+            {"kind": "other", "card": self.a},
+        ]
+        for fields in cases:
+            with self.subTest(fields=fields):
+                self.assert_refused(
+                    "weak_spots_kind_has_its_subject",
+                    WeakSpot, document=self.document, **fields,
+                )
+
+    def test_a_mismatch_cannot_compare_a_figure_with_itself(self):
+        self.assert_refused(
+            "weak_spots_two_different_figures",
+            WeakSpot,
+            document=self.document,
+            kind="figure_mismatch",
+            figure_a=self.first,
+            figure_b=self.first,
+        )
+
+    def test_deleting_a_board_deletes_its_map(self):
+        CardLink.objects.create(from_card=self.a, to_card=self.b, label="supports")
+        self.add_spot("no_evidence", card=self.a)
+        self.add_spot("figure_mismatch", figure_a=self.first, figure_b=self.second)
+        self.board.delete()
+        for model in (Card, CardLink, Figure, WeakSpot):
+            self.assertFalse(model.objects.exists())

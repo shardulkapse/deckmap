@@ -43,7 +43,7 @@ One per board.
 
 ### card_links
 - `from_card`, `to_card`: FKs to cards
-- `label`: supports, caused by, leads to, etc.
+- `label`: supports, leads to, part of, example of, contrasts with, depends on
 - Check: `from_card` differs from `to_card`
 - Unique on (`from_card`, `to_card`, `label`)
 
@@ -61,6 +61,7 @@ One per board.
 - `figure_a`, `figure_b`: nullable FKs
 - `explanation`
 - Check: no_evidence needs a card; figure_mismatch needs both figures
+- Check: `figure_a` differs from `figure_b`
 
 ### ai_calls
 Protects the shared Gemini quota.
@@ -73,7 +74,8 @@ Protects the shared Gemini quota.
 ## Rules the database can't enforce
 Django checks these before saving:
 - A card's slide, a figure's slide and both ends of a link belong to the same document.
-- Each key figure appears in the text of its cited slide.
+- Whether each key figure appears in the text of its cited slide, stored in `confirmed`.
+- The two figures in a mismatch are confirmed, on different slides, and unequal.
 
 ## Design reasons
 - **Ownership is stored once, on boards.** Documents and everything below reach their owner through the board, so two copies can't disagree.
@@ -107,6 +109,16 @@ Runs inside a normal request while the browser polls for status.
 - A claim older than a few minutes can be retried.
 - A ready document is never processed again.
 - Gunicorn needs threads and a timeout above its 30-second default.
+
+### Checking the AI's answer
+`validate_map` in `backend/boards/map_output.py` takes the answer and the slide text, and uses no network or database. The answer is four flat lists (cards, links, figures, weak spots) joined by the AI's own temporary IDs.
+
+- The whole answer is rejected only if it is broken JSON or has fewer than 3 valid cards. Otherwise each invalid item is dropped on its own, along with anything that refers to it.
+- An item is invalid if a field is missing, empty or too long for its column, if it names a slide or card that doesn't exist, or if it repeats an ID or a link.
+- A figure that isn't in the text of its cited slide is kept with `confirmed` set to false.
+- A figure mismatch needs two confirmed figures on different slides with unequal values. "1,200" equals "1200", and "4.20" equals "4.2". "£4.2m" and "£4.2 million" count as unequal for now.
+- Matching ignores case, Unicode variants and the space between a number and its unit. A number must match whole, including its minus sign: 12 isn't found in 112, 12.5 or -12.
+- Matching looks for the printed string, so "1200" isn't found in "1,200", and "£4.2" is found in "£4.2m".
 
 ## Sign-in
 The browser sends Clerk's session token as `Authorization: Bearer <token>`. Django checks it in `users/authentication.py`, then finds or creates the user from `sub`.
@@ -150,4 +162,3 @@ The browser sends Clerk's session token as `Authorization: Bearer <token>`. Djan
 ## Still open (step 3)
 - Which Gemini model to use
 - Daily AI limits: per user, and possibly one across all users
-- Final list of link labels
