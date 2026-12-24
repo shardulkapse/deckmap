@@ -2,9 +2,9 @@
 
 Upload a PDF and take notes on a freeform canvas, beside an AI-generated map of how the document fits together.
 
-In progress. So far: project setup, and the user and board tables.
+In progress. So far: project setup, the user and board tables, and sign-in.
 
-- `frontend/`: Next.js, TypeScript, Tailwind
+- `frontend/`: Next.js, TypeScript, Tailwind, shadcn/ui
 - `backend/`: Django REST Framework, Postgres on Neon
 
 ## Run it locally
@@ -36,11 +36,11 @@ python manage.py runserver
 
 ### Frontend
 
-In a second terminal, from `frontend/`, copy `.env.example` to `.env.local`. Then:
+In a second terminal, from `frontend/`, copy `.env.example` to `.env.local` and add the two keys from Clerk's API keys page. Then:
 
 ```
 npm install
 npm run dev
 ```
 
-Open http://localhost:3000. It should say "API connected".
+Open http://localhost:3000. It should say "API connected", then "API connected, signed in" once you sign in. Use `localhost`, not `127.0.0.1`: Django only accepts tokens from the sites in `CORS_ALLOWED_ORIGINS`.

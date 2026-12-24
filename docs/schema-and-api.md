@@ -109,6 +109,8 @@ The browser sends Clerk's session token as `Authorization: Bearer <token>`. Djan
 - A missing or bad token returns 401. If Clerk's keys can't be fetched, the API returns 503, so an outage doesn't look like being signed out.
 - A bad token is rejected even on public endpoints. Send a valid one or none.
 - Tokens are not checked with Clerk on each request, so one still works after sign-out until it expires.
+- Next.js protects no routes. Client components get a fresh token for each request, and Django guards the data.
+- Clerk production instances need a domain we own and don't work on `*.vercel.app` (checked December 2026). The free choice is the development instance, limited to 100 users. Decide in step 7.
 
 ## API
 

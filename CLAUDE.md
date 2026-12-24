@@ -37,6 +37,18 @@ Out of scope: live collaboration, PowerPoint upload, scanned PDFs, embeddings or
 - Free limits and model names change. Check them before relying on them.
 - Never read, print or commit `.env` or `.env.local`. Add new variables to `.env.example` with a comment.
 
+## UI
+
+- Build with shadcn/ui (`npx shadcn@latest add <component>`), and add only what a screen needs.
+- The theme is Pine: colours live in `frontend/src/app/globals.css`. Use its tokens (`bg-card`, `text-muted-foreground`), never raw colours in components.
+- Headings use Newsreader (`font-heading`). Everything else uses Geist.
+- One accent colour, for main buttons, links and selection. Keep amber for weak spots and red for errors.
+- Every screen works in light and dark, and has loading, empty and error states.
+- Character: studious, exact, a little warm, like paper and margin notes. Keep the chrome quiet and let the map be the rich part.
+- Anything that came from the PDF carries a small "Slide 7" tag.
+- Lucide icons use a 1.5 stroke. Name the properties a transition animates instead of `transition-all`.
+- The home page gets a product preview in step 4, built from the real map cards.
+
 ## Commands
 
 From `backend/`, with `.venv` active:
@@ -65,7 +77,7 @@ Run the backend tests, the lint and the build before calling a change finished.
 
 - Done: project setup, and the `users` and `boards` tables
 - Done: Clerk token check in Django (`backend/users/authentication.py`; rules in `docs/schema-and-api.md`)
-- Next: Clerk sign-in in Next.js, sending the token to Django
-- Then: board endpoints (list, open, rename, delete, save scene) with ownership tests. The API only creates boards from a PDF, so until step 3 a management command creates test boards.
+- Done: Clerk sign-in in Next.js, sending the token to Django
+- Next: board endpoints (list, open, rename, delete, save scene) with ownership tests. The API only creates boards from a PDF, so until step 3 a management command creates test boards.
 - Then: the Excalidraw canvas with autosave and handling for the 409 conflict
 - `frontend/src/app/api-status.tsx` is temporary. Remove it when the board list exists.
