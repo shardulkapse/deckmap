@@ -1,0 +1,128 @@
+# Schema and API design
+
+If the design changes, update this file.
+
+## Tables
+
+IDs are Django's default big integers, except `boards.id`, which is a UUID because it appears in URLs. The UUID is not a security measure; ownership checks are.
+
+### users
+Custom Django user model.
+- `clerk_user_id`: unique, taken only from the verified token
+- `created_at`
+- No email, password or last login columns
+
+### boards
+- `id`: UUID
+- `owner`: FK to users
+- `title`
+- `scene`: JSONB, the Excalidraw canvas
+- `scene_version`: integer, for the save check
+- `is_sample`: boolean, with a partial unique index so only one board can be the sample
+- `created_at`, `updated_at`
+- Index on (`owner`, `updated_at` descending)
+
+### documents
+One per board.
+- `board`: FK, unique
+- `filename`, `storage_key`, `page_count`
+- `status`: pending, processing, ready, failed
+- `attempt`: integer, incremented on every claim
+- `started_at`, `error_code`
+- `model`: the Gemini model that made the map
+
+### slides
+- `document`: FK
+- `number`, `text`
+- Unique on (`document`, `number`)
+
+### cards
+- `document`: FK
+- `slide`: FK, the source slide
+- `title`, `explanation`, `order`
+
+### card_links
+- `from_card`, `to_card`: FKs to cards
+- `label`: supports, caused by, leads to, etc.
+- Check: `from_card` differs from `to_card`
+- Unique on (`from_card`, `to_card`, `label`)
+
+### figures
+- `card`: FK
+- `slide`: FK, the cited slide
+- `label`
+- `value`: text, because it is matched against the printed string (e.g. "£4.2m")
+- `confirmed`: whether Django found the value in the cited slide's text
+
+### weak_spots
+- `document`: FK
+- `kind`: no_evidence, figure_mismatch
+- `card`: nullable FK
+- `figure_a`, `figure_b`: nullable FKs
+- `explanation`
+- Check: no_evidence needs a card; figure_mismatch needs both figures
+
+### ai_calls
+Protects the shared Gemini quota.
+- `user`: FK
+- `kind`: map, diagram
+- `created_at`
+- Index on (`user`, `created_at`)
+- Linked to the user, not the board, so deleting a board does not reset the limit
+
+## Rules the database can't enforce
+Django checks these before saving:
+- A card's slide, a figure's slide and both ends of a link belong to the same document.
+- Each key figure appears in the text of its cited slide.
+
+## Design reasons
+- **Ownership is stored once, on boards.** Documents and everything below reach their owner through the board, so two copies can't disagree.
+- **Canvas as JSONB, map as rows.** Excalidraw owns the scene format and it is always loaded and saved whole. The map has real relationships that foreign keys can check.
+- **Board lists leave out `scene`.** Django selects every column by default.
+- **Saves use optimistic locking.** The update only applies if `scene_version` still matches; otherwise the API returns 409.
+- **Links from notes to sources live in the scene.** A dragged card stores its card ID and slide number in the Excalidraw element's `customData`. Card IDs stay stable because a ready map is never regenerated.
+- **Image insertion on the canvas is disabled.** It is outside the scope and would bloat autosaves.
+
+## File storage
+PDFs go in Neon Object Storage, in a private bucket, through its S3 API.
+- Free plan: 5 GB of storage, plus 5 GB of monthly transfer shared with Postgres (checked December 2026).
+- Upload: store the file first, then create the rows. A failure leaves an unused file rather than a row pointing to nothing.
+- Delete: remove the rows first, then the file.
+
+## Processing
+Runs inside a normal request while the browser polls for status.
+1. One atomic UPDATE claims the document, sets it to processing, sets `started_at` and increments `attempt`.
+2. Extract slide text and call Gemini with no database transaction open.
+3. Validate the result, then save the whole map in one transaction, only if `attempt` still matches.
+
+- A claim older than a few minutes can be retried.
+- A ready document is never processed again.
+- Gunicorn needs threads and a timeout above its 30-second default.
+
+## API
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/boards` | List boards, without scenes |
+| `POST /api/boards` | Upload a PDF and create the board and document |
+| `GET /api/boards/{id}` | Open a board |
+| `PATCH /api/boards/{id}` | Rename |
+| `DELETE /api/boards/{id}` | Delete the board, its document and its PDF |
+| `PUT /api/boards/{id}/scene` | Autosave with a version check |
+| `POST /api/boards/{id}/process` | Start or retry processing |
+| `GET /api/boards/{id}/document` | Status for polling |
+| `GET /api/boards/{id}/map` | Cards, links, figures and weak spots |
+| `GET /api/boards/{id}/pdf-url` | Short-lived link to the PDF |
+| `POST /api/boards/{id}/diagram` | Turn selected notes into a diagram; saves nothing |
+| `GET /api/sample` | The sample board's ID |
+
+- Every request needs a verified Clerk token, except `GET /api/health`, `GET /api/sample` and `GET` requests for the sample board.
+- Someone else's board returns 404, not 403.
+- The sample board rejects all writes.
+- Slides are rendered with pdf.js and image export uses Excalidraw, both in the browser.
+
+## Still open (step 3)
+- Which Gemini model to use
+- Daily AI limits: per user, and possibly one across all users
+- Upload size limit
+- Final list of link labels
