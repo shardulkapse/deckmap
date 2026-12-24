@@ -26,7 +26,7 @@ pip install -r requirements.txt
 python -c "import secrets; print(secrets.token_urlsafe(50))"
 ```
 
-Copy `.env.example` to `.env`. Set `SECRET_KEY` to the string that command printed, `DATABASE_URL` to your Neon connection string and `CLERK_JWKS_URL` to the JWKS URL on Clerk's API keys page. For uploads, create a private bucket in Neon Object Storage and fill in the `AWS_` values and `STORAGE_BUCKET`. Then:
+Copy `.env.example` to `.env`. Set `SECRET_KEY` to the string that command printed, `DATABASE_URL` to your Neon connection string and `CLERK_JWKS_URL` to the JWKS URL on Clerk's API keys page. For uploads, create a private bucket in Neon Object Storage and fill in the `AWS_` values and `STORAGE_BUCKET`. For maps, create a Gemini API key in Google AI Studio, in a project without billing, and set `GEMINI_API_KEY`. Then:
 
 ```
 python manage.py migrate

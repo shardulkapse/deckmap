@@ -34,6 +34,20 @@ def save_scene(client, board_id, version, scene=NEW_SCENE):
     return client.put(f"/api/boards/{board_id}/scene", body, format="json")
 
 
+def wait_until_a_request_is_blocked(test):
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted"
+                " AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))"
+            )
+            if cursor.fetchone()[0]:
+                return
+        time.sleep(0.05)
+    test.fail("The second request never waited for the first.")
+
+
 class BoardModelTests(TestCase):
     def setUp(self):
         self.user = get_user_model().objects.create(clerk_user_id="user_a")
@@ -81,6 +95,7 @@ class BoardApiTests(TestCase):
             "open": lambda: client.get(url),
             "rename": lambda: client.patch(url, {"title": "Changed"}, format="json"),
             "save": lambda: save_scene(client, board_id, 0),
+            "process": lambda: client.post(f"{url}/process"),
             "delete": lambda: client.delete(url),
         }
 
@@ -252,7 +267,7 @@ class SimultaneousSaveTests(TransactionTestCase):
             with transaction.atomic():
                 first = save_scene(client_for(user), board.id, 0)
                 future = pool.submit(second_save)
-                self.wait_until_a_save_is_blocked()
+                wait_until_a_request_is_blocked(self)
             second = future.result(timeout=30)
 
         self.assertEqual(first.status_code, 200)
@@ -260,19 +275,6 @@ class SimultaneousSaveTests(TransactionTestCase):
         board.refresh_from_db()
         self.assertEqual(board.scene, NEW_SCENE)
         self.assertEqual(board.scene_version, 1)
-
-    def wait_until_a_save_is_blocked(self):
-        deadline = time.monotonic() + 20
-        while time.monotonic() < deadline:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted"
-                    " AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))"
-                )
-                if cursor.fetchone()[0]:
-                    return
-            time.sleep(0.05)
-        self.fail("The second save never waited for the first.")
 
 
 class CreateTestBoardsTests(TestCase):

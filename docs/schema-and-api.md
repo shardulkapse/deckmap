@@ -102,13 +102,39 @@ Checked in `backend/boards/pdf.py`. A rejected file returns 400 with the reason,
 
 ## Processing
 Runs inside a normal request while the browser polls for status.
-1. One atomic UPDATE claims the document, sets it to processing, sets `started_at` and increments `attempt`.
-2. Call Gemini with no database transaction open. The slide text was already saved at upload, because it is needed there to reject scans.
+1. One atomic UPDATE claims the document, sets it to processing, sets `started_at` and increments `attempt`. The same short transaction checks the daily limits and adds the `ai_calls` row.
+2. Download the PDF and call Gemini with no database transaction open. The slide text was already saved at upload, because it is needed there to reject scans.
 3. Validate the result, then save the whole map in one transaction, only if `attempt` still matches.
 
-- A claim older than a few minutes can be retried.
+The code is in `backend/boards/processing.py`.
+
+- A claim older than 5 minutes can be retried. That must stay longer than the 3-minute Gemini timeout plus the download and the save.
 - A ready document is never processed again.
 - Gunicorn needs threads and a timeout above its 30-second default.
+
+A failed document can be retried. `error_code` is one of:
+- `pdf_unavailable`: the PDF couldn't be loaded from storage
+- `ai_busy`: Gemini answered 429 or 503
+- `ai_timeout`: Gemini took too long
+- `ai_failed`: any other problem with the call
+- `map_rejected`: the answer didn't pass the checks below
+- `internal_error`: a fault in our code or the database
+
+### Calling Gemini
+`request_map` in `backend/boards/gemini.py`. Facts checked in December 2026.
+- **Model:** `gemini-helium`. It is stable and free, and Google recommends it over the other free models. It was released on 18 December 2026.
+- **API:** the Interactions API, v1. Google calls `generateContent` legacy. `store` is false, so Google doesn't keep the request for later retrieval.
+- **Client:** plain HTTP with `urllib3`, which `boto3` already installs. Google's SDK retries on its own, which would use quota we haven't counted.
+- **PDF:** sent inline, as page images and embedded text. This model reads only the images by default, and the text helps it copy figures exactly.
+- On the free tier, Google may use the content to improve its products, and people may read it.
+
+### Daily limits
+- 5 calls per user and 15 across all users, in any 24 hours. Google's quota is shared by the whole project, so a limit per user isn't enough.
+- 15 is a guess, because Google only shows the real quota in AI Studio. Keep it below that number.
+- 24 hours, not a calendar day: if no such window goes over the limit, neither can Google's day, which starts at midnight Pacific.
+- Every request sent to Gemini counts, even if it fails. If the PDF can't be loaded, nothing was sent, so the row is removed.
+- A Postgres advisory lock makes requests take turns to count and insert. Otherwise two could both take the last call.
+- Over the limit, the API returns 429 and the claim is undone.
 
 ### Checking the AI's answer
 `validate_map` in `backend/boards/map_output.py` takes the answer and the slide text, and uses no network or database. The answer is four flat lists (cards, links, figures, weak spots) joined by the AI's own temporary IDs.
@@ -158,7 +184,9 @@ The browser sends Clerk's session token as `Authorization: Bearer <token>`. Djan
 - A scene must be an object with an `elements` list. Django doesn't check the elements, because Excalidraw owns that format.
 - Request bodies are limited to 2 MB, not counting uploaded files. A larger scene returns 413. The figure is a starting point: test it with a large drawing.
 - Slides are rendered with pdf.js and image export uses Excalidraw, both in the browser.
+- Processing returns 200 with the document's `status` and `error_code`, also when it failed or another request is already working on it. A board without a PDF returns 404.
 
 ## Still open (step 3)
-- Which Gemini model to use
-- Daily AI limits: per user, and possibly one across all users
+- How well the real model copies figures and finds mismatches. The first real call (24 December 2026, 5 pages, 37 seconds) accepted our schema and made a good map, but that document had no figures.
+- How long a 30-page PDF takes, against the 3-minute timeout
+- The project's real daily quota for `gemini-helium`

@@ -217,3 +217,30 @@ class WeakSpot(models.Model):
 
     def __str__(self):
         return self.kind
+
+
+class AiCall(models.Model):
+    """One request to Gemini, kept to enforce the daily limits."""
+
+    class Kind(models.TextChoices):
+        MAP = "map"
+        DIAGRAM = "diagram"
+
+    # The user, not the board, so deleting a board doesn't reset the limit.
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="ai_calls",
+        db_index=False,  # The index below starts with user.
+    )
+    kind = models.CharField(max_length=20, choices=Kind.choices)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "ai_calls"
+        indexes = [
+            models.Index(fields=["user", "created_at"], name="ai_calls_user_created_idx"),
+        ]
+
+    def __str__(self):
+        return self.kind

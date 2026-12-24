@@ -24,6 +24,7 @@ AWS_ACCESS_KEY_ID = env("AWS_ACCESS_KEY_ID")
 AWS_SECRET_ACCESS_KEY = env("AWS_SECRET_ACCESS_KEY")
 AWS_REGION = env("AWS_REGION")
 STORAGE_BUCKET = env("STORAGE_BUCKET")
+GEMINI_API_KEY = env("GEMINI_API_KEY")
 
 # Off unless switched on: debug pages expose settings and source code.
 DEBUG = env.bool("DEBUG", default=False)

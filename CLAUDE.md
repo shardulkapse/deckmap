@@ -79,8 +79,8 @@ Run the backend and frontend tests, the lint and the build before calling a chan
 
 - Done: upload backend. `POST /api/boards` checks the PDF (`backend/boards/pdf.py`), stores it (`backend/boards/storage.py`) and creates the board, document and slides.
 - Done: upload screen on `/boards` (`frontend/src/app/boards/new-board.tsx`). Closing the dialog cancels the upload.
-- Done: map tables, and validation of the AI's output (`backend/boards/map_output.py`). Saving the map waits for processing, because it shares a transaction with the `attempt` check.
-- Processing: claim, Gemini call, daily limits
+- Done: map tables, and validation of the AI's output (`backend/boards/map_output.py`).
+- Done: processing. `POST /api/boards/{id}/process` claims the document, checks the daily limits, calls Gemini and saves the map (`backend/boards/processing.py`, `backend/boards/gemini.py`). Tried once with the real Gemini, on a PDF without figures.
 - Processing status on the board
 
 Gemini's free tier can't serve users in the EEA, Switzerland or the UK (terms checked December 2026). Before deploying in step 7, limit uploads to approved accounts; the public demo is the sample board.

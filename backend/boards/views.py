@@ -18,7 +18,7 @@ from rest_framework.permissions import IsAuthenticatedOrReadOnly
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from . import pdf, storage
+from . import pdf, processing, storage
 from .models import Board, Document, Slide
 from .serializers import BoardSerializer, BoardSummarySerializer, SceneSerializer
 
@@ -47,6 +47,11 @@ class StorageUnavailable(APIException):
     status_code = status.HTTP_503_SERVICE_UNAVAILABLE
     default_detail = "The PDF couldn't be stored. Try again shortly."
     default_code = "storage_unavailable"
+
+
+class AiLimitReached(APIException):
+    status_code = status.HTTP_429_TOO_MANY_REQUESTS
+    default_code = "ai_limit_reached"
 
 
 def get_board(request, board_id, boards=Board.objects):
@@ -189,3 +194,22 @@ class BoardScene(APIView):
             get_editable_board(request, board_id)  # Raises if that was the reason.
             raise SceneConflict
         return Response({"scene_version": version + 1})
+
+
+class BoardProcess(APIView):
+    def post(self, request, board_id):
+        board = get_editable_board(request, board_id)
+        document = Document.objects.filter(board=board).first()
+        if document is None:
+            raise NotFound("This board has no PDF.")
+        try:
+            processing.process(document, request.user)
+        except processing.LimitReached as error:
+            raise AiLimitReached(str(error)) from error
+
+        # Read again: this attempt or another one may have changed it, and the board
+        # may have been deleted during the call.
+        outcome = Document.objects.filter(id=document.id).values("status", "error_code").first()
+        if outcome is None:
+            raise NotFound
+        return Response(outcome)

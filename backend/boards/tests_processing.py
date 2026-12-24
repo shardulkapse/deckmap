@@ -1,0 +1,315 @@
+import json
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+from io import BytesIO
+from unittest.mock import patch
+
+import urllib3
+from botocore.exceptions import EndpointConnectionError
+from django.contrib.auth import get_user_model
+from django.db import IntegrityError, connection, transaction
+from django.test import TestCase, TransactionTestCase, override_settings
+from django.utils import timezone
+
+from . import gemini, processing
+from .models import AiCall, Board, Card, CardLink, Document, Figure, Slide, WeakSpot
+from .tests import client_for, wait_until_a_request_is_blocked
+from .tests_map_output import SLIDES, card, figure, link, mismatch, no_evidence
+
+READY = {"status": "ready", "error_code": ""}
+ANSWER = {
+    "cards": [card("c1"), card("c2", 2, title="Second"), card("c3", 3)],
+    "links": [link("c1", "c2")],
+    "figures": [figure("f1", "£4.2m"), figure("f2", "£4.5m", 3, "c3"), figure("f3", "£9m")],
+    "weak_spots": [no_evidence("c2"), mismatch("f1", "f2")],
+}
+
+
+def gemini_response(answer=ANSWER, http_status=200, status="completed"):
+    body = {
+        "status": status,
+        "steps": [
+            {"type": "thought", "signature": "x"},
+            {
+                "type": "model_output",
+                "content": [{"type": "text", "text": json.dumps(answer)}],
+            },
+        ],
+    }
+    return urllib3.HTTPResponse(json.dumps(body).encode(), status=http_status)
+
+
+class ProcessingTestData:
+    def setUp(self):
+        self.user = get_user_model().objects.create(clerk_user_id="user_a")
+        self.other_user = get_user_model().objects.create(clerk_user_id="user_b")
+        self.document = self.make_document(self.user)
+        # Stand in for Gemini and Neon, so no test uses the network or any quota.
+        for target, name in (("gemini.urllib3.request", "gemini"), ("storage.client", "bucket")):
+            patcher = patch(f"boards.{target}")
+            setattr(self, name, patcher.start())
+            self.addCleanup(patcher.stop)
+        self.gemini.side_effect = lambda *args, **options: gemini_response()
+        self.bucket.get_object.side_effect = lambda **options: {"Body": BytesIO(b"%PDF")}
+
+    def make_document(self, user):
+        board = Board.objects.create(owner=user, title="Notes")
+        document = Document.objects.create(
+            board=board, filename="a.pdf", storage_key="a", page_count=len(SLIDES)
+        )
+        Slide.objects.bulk_create(
+            Slide(document=document, number=number, text=text)
+            for number, text in SLIDES.items()
+        )
+        return document
+
+    def process(self, document=None, user=None):
+        document = document or self.document
+        return client_for(user or self.user).post(f"/api/boards/{document.board_id}/process")
+
+    def use_calls(self, user, count, **age):
+        for _ in range(count):
+            call = AiCall.objects.create(user=user, kind="map")
+            AiCall.objects.filter(id=call.id).update(created_at=timezone.now() - timedelta(**age))
+
+    def assert_no_map(self):
+        for model in (Card, CardLink, Figure, WeakSpot):
+            self.assertFalse(model.objects.exists())
+
+
+class ProcessTests(ProcessingTestData, TestCase):
+    def test_the_whole_map_is_saved(self):
+        response = self.process()
+        self.assertEqual((response.status_code, response.json()), (200, READY))
+
+        self.document.refresh_from_db()
+        self.assertEqual(self.document.attempt, 1)
+        self.assertEqual(self.document.model, gemini.MODEL)
+        cards = self.document.cards.order_by("order")
+        self.assertEqual([(c.order, c.slide.number) for c in cards], [(0, 1), (1, 2), (2, 3)])
+        saved_link = CardLink.objects.get()
+        self.assertEqual((saved_link.from_card, saved_link.to_card), (cards[0], cards[1]))
+        self.assertEqual(
+            list(
+                Figure.objects.order_by("value").values_list(
+                    "value", "confirmed", "slide__number", "card__order"
+                )
+            ),
+            [("£4.2m", True, 1, 0), ("£4.5m", True, 3, 2), ("£9m", False, 1, 0)],
+        )
+        claim = WeakSpot.objects.get(kind="no_evidence")
+        self.assertEqual((claim.card, claim.figure_a), (cards[1], None))
+        clash = WeakSpot.objects.get(kind="figure_mismatch")
+        self.assertEqual((clash.figure_a.value, clash.figure_b.value), ("£4.2m", "£4.5m"))
+
+    @override_settings(GEMINI_API_KEY="test-key")
+    def test_what_gemini_is_sent(self):
+        self.process()
+        options = self.gemini.call_args.kwargs
+        self.assertEqual(options["headers"], {"x-goog-api-key": "test-key"})
+        self.assertIs(options["retries"], False)
+        self.assertIs(options["json"]["store"], False)
+        self.assertEqual(options["json"]["input"][0]["data"], "JVBERg==")
+        # A docstring in the schema would reach the AI.
+        self.assertNotIn("description", options["json"]["response_format"]["schema"])
+
+    def test_a_claim_outlasts_the_gemini_timeout(self):
+        self.assertGreater(processing.STALE_AFTER.total_seconds(), gemini.TIMEOUT_SECONDS)
+
+    def test_a_ready_document_is_never_processed_again(self):
+        self.process()
+        self.use_calls(self.user, processing.DAILY_CALLS_PER_USER, hours=1)
+        self.assertEqual(self.process().json(), READY)
+        self.assertEqual(self.gemini.call_count, 1)
+        self.assertEqual(Card.objects.count(), 3)
+
+    def test_someone_else_cannot_process_a_board(self):
+        self.assertEqual(self.process(user=self.other_user).status_code, 404)
+        self.gemini.assert_not_called()
+
+    def test_the_sample_cannot_be_processed(self):
+        Board.objects.filter(id=self.document.board_id).update(is_sample=True)
+        self.assertEqual(self.process().status_code, 403)
+        self.gemini.assert_not_called()
+
+    def test_a_board_without_a_pdf(self):
+        board = Board.objects.create(owner=self.user, title="Empty")
+        response = client_for(self.user).post(f"/api/boards/{board.id}/process")
+        self.assertEqual(response.status_code, 404)
+
+    def test_only_a_stale_claim_can_be_taken_over(self):
+        for age, status, attempt in ((4, "processing", 1), (6, "ready", 2)):
+            with self.subTest(minutes=age):
+                Document.objects.update(
+                    status="processing",
+                    attempt=1,
+                    started_at=timezone.now() - timedelta(minutes=age),
+                )
+                self.assertEqual(self.process().json()["status"], status)
+                self.document.refresh_from_db()
+                self.assertEqual(self.document.attempt, attempt)
+
+    def test_failures_are_recorded_and_can_be_retried(self):
+        two_cards = {"cards": [card("c1"), card("c2")]}
+        timeout = urllib3.exceptions.ReadTimeoutError(None, gemini.URL, "slow")
+        cases = [
+            ("ai_timeout", timeout),
+            ("ai_failed", urllib3.exceptions.ProtocolError("dropped")),
+            ("ai_busy", gemini_response(http_status=429)),
+            ("ai_busy", gemini_response(http_status=503)),
+            ("ai_failed", gemini_response(http_status=400)),
+            ("ai_failed", gemini_response(status="incomplete")),
+            ("ai_failed", urllib3.HTTPResponse(b"not json", status=200)),
+            ("ai_failed", urllib3.HTTPResponse(b"{}", status=200)),
+            ("map_rejected", gemini_response(two_cards)),
+        ]
+        with patch.object(processing, "DAILY_CALLS_PER_USER", 100):
+            for error_code, outcome in cases:
+                with self.subTest(error_code), self.assertLogs("boards.processing", "ERROR"):
+                    self.gemini.side_effect = [outcome]
+                    response = self.process()
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(
+                        response.json(), {"status": "failed", "error_code": error_code}
+                    )
+                    self.assert_no_map()
+            # Every one of them reached Gemini, so every one counts.
+            self.assertEqual(AiCall.objects.count(), len(cases))
+            self.gemini.side_effect = [gemini_response()]
+            self.assertEqual(self.process().json(), READY)
+
+    def test_a_pdf_that_cannot_be_loaded_does_not_count(self):
+        self.bucket.get_object.side_effect = EndpointConnectionError(endpoint_url="x")
+        with self.assertLogs("boards.processing", "ERROR"):
+            response = self.process()
+        self.assertEqual(response.json()["error_code"], "pdf_unavailable")
+        self.gemini.assert_not_called()
+        self.assertEqual(AiCall.objects.count(), 0)
+
+    def test_a_save_that_fails_halfway_leaves_nothing(self):
+        client = client_for(self.user)
+        client.raise_request_exception = False
+        with (
+            patch.object(WeakSpot.objects, "bulk_create", side_effect=IntegrityError),
+            self.assertLogs("django.request", "ERROR"),
+        ):
+            response = client.post(f"/api/boards/{self.document.board_id}/process")
+        self.assertEqual(response.status_code, 500)
+        self.assert_no_map()
+        self.document.refresh_from_db()
+        self.assertEqual(self.document.status, "failed")
+        self.assertEqual(self.document.error_code, "internal_error")
+        self.assertEqual(self.document.model, "")
+
+    def test_a_slow_attempt_cannot_overwrite_the_one_that_replaced_it(self):
+        def slow(outcome):
+            """Gemini answers only after a second attempt has finished."""
+
+            def respond(*args, **options):
+                Document.objects.update(started_at=timezone.now() - timedelta(minutes=6))
+                self.gemini.side_effect = [gemini_response()]
+                self.assertEqual(self.process().json(), READY)
+                return outcome
+
+            return respond
+
+        late_map = {**ANSWER, "cards": [card(id, title="Late") for id in ("c1", "c2", "c3")]}
+        for name, outcome in (
+            ("late map", gemini_response(late_map)),
+            ("late failure", gemini_response(http_status=500)),
+        ):
+            with self.subTest(name), self.assertLogs("boards.processing", "WARNING"):
+                Card.objects.all().delete()
+                Document.objects.update(status="pending", attempt=0)
+                self.gemini.side_effect = slow(outcome)
+                self.assertEqual(self.process().json(), READY)
+                self.document.refresh_from_db()
+                self.assertEqual(self.document.attempt, 2)
+                self.assertEqual(Card.objects.count(), 3)
+                self.assertFalse(Card.objects.filter(title="Late").exists())
+
+    def test_a_board_deleted_during_the_call(self):
+        def respond(*args, **options):
+            Board.objects.all().delete()
+            return gemini_response()
+
+        self.gemini.side_effect = respond
+        with self.assertLogs("boards.processing", "WARNING"):
+            self.assertEqual(self.process().status_code, 404)
+        self.assert_no_map()
+        # Deleting the board doesn't give the call back.
+        self.assertEqual(self.user.ai_calls.count(), 1)
+
+
+class DailyLimitTests(ProcessingTestData, TestCase):
+    def assert_refused(self, reason):
+        response = self.process()
+        self.assertEqual(response.status_code, 429)
+        self.assertIn(reason, response.json()["detail"])
+        self.gemini.assert_not_called()
+        # The claim was undone, so it can be processed once the limit allows.
+        self.document.refresh_from_db()
+        self.assertEqual((self.document.status, self.document.attempt), ("pending", 0))
+
+    def test_each_user_has_a_limit(self):
+        self.use_calls(self.user, processing.DAILY_CALLS_PER_USER, hours=23)
+        self.assert_refused("You've used")
+        theirs = self.make_document(self.other_user)
+        self.assertEqual(self.process(theirs, self.other_user).json(), READY)
+
+    def test_everyone_shares_a_limit(self):
+        self.use_calls(self.other_user, processing.DAILY_CALLS, hours=23)
+        self.assert_refused("Deckmap has used")
+
+    def test_the_last_allowed_call_and_calls_over_a_day_old(self):
+        self.use_calls(self.user, processing.DAILY_CALLS, hours=25)
+        self.use_calls(self.user, processing.DAILY_CALLS_PER_USER - 1, hours=1)
+        self.assertEqual(self.process().json(), READY)
+
+
+class SimultaneousProcessTests(ProcessingTestData, TransactionTestCase):
+    """TestCase would hide its data from the second connection, and its own transaction
+    would hide one of ours."""
+
+    def process_during_a_claim(self, document):
+        """Sends a request while another one has claimed self.document but not committed."""
+
+        def second_request():
+            try:
+                return self.process(document)
+            finally:
+                connection.close()  # Each thread has its own.
+
+        with ThreadPoolExecutor() as pool:
+            with transaction.atomic():
+                self.assertIsNotNone(processing.claim(self.document, self.user))
+                future = pool.submit(second_request)
+                wait_until_a_request_is_blocked(self)
+            return future.result(timeout=30)
+
+    def test_only_one_of_two_requests_claims_a_document(self):
+        response = self.process_during_a_claim(self.document)
+        self.assertEqual(response.json()["status"], "processing")
+        self.gemini.assert_not_called()
+        self.document.refresh_from_db()
+        self.assertEqual(self.document.attempt, 1)
+        self.assertEqual(AiCall.objects.count(), 1)
+
+    def test_two_requests_cannot_share_the_last_call(self):
+        self.use_calls(self.user, processing.DAILY_CALLS_PER_USER - 1, hours=1)
+        response = self.process_during_a_claim(self.make_document(self.user))
+        self.assertEqual(response.status_code, 429)
+        self.gemini.assert_not_called()
+
+    def test_no_transaction_is_open_during_slow_calls(self):
+        def respond(*args, **options):
+            self.assertFalse(connection.in_atomic_block)
+            return gemini_response()
+
+        def load(**options):
+            self.assertFalse(connection.in_atomic_block)
+            return {"Body": BytesIO(b"%PDF")}
+
+        self.gemini.side_effect = respond
+        self.bucket.get_object.side_effect = load
+        self.assertEqual(self.process().json(), READY)

@@ -63,10 +63,10 @@ class WeakSpotOutput(BaseModel):
     explanation: Text
 
 
+# Describes the answer to the AI. validate_map checks items one at a time instead,
+# because validating this would reject the whole map for one bad item. This isn't a
+# docstring because Pydantic would send it to the AI as part of the schema.
 class MapOutput(BaseModel):
-    """Describes the answer to the AI. validate_map checks items one at a time
-    instead, because validating this would reject the whole map for one bad item."""
-
     cards: list[CardOutput]
     links: list[LinkOutput]
     figures: list[FigureOutput]

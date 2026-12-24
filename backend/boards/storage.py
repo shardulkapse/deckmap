@@ -44,6 +44,14 @@ def save_pdf(file):
     return key
 
 
+def load_pdf(key):
+    """Returns the file's bytes."""
+    try:
+        return client.get_object(Bucket=settings.STORAGE_BUCKET, Key=key)["Body"].read()
+    except (BotoCoreError, ClientError) as error:
+        raise StorageError from error
+
+
 def delete_pdf(key):
     """Never raises: a leftover file is harmless, and the rows are already gone."""
     try:
