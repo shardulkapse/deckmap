@@ -1,7 +1,7 @@
 "use client";
 
 import { SignInButton, useAuth } from "@clerk/nextjs";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Pencil } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useParams, usePathname } from "next/navigation";
@@ -9,6 +9,7 @@ import {
   type ReactNode,
   useEffect,
   useLayoutEffect,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -16,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorMessage } from "@/lib/api";
 import type { Autosave, SaveStatus } from "@/lib/autosave";
+import { RenameDialog } from "../rename-dialog";
 import { copyScene } from "./scene";
 import {
   changeScene,
@@ -24,6 +26,7 @@ import {
   isSignedOut,
   keepSession,
   openSession,
+  renameSession,
   type Session,
 } from "./session";
 
@@ -44,8 +47,16 @@ export function BoardView() {
 
 function OpenBoard({ sessionKey, boardId }: { sessionKey: string; boardId: string }) {
   const { getToken } = useAuth();
-  const [opened, setOpened] = useState<{ session: Session } | { error: unknown } | null>(null);
+  const [opened, setOpened] = useState<
+    { session: Session; title: string } | { error: unknown } | null
+  >(null);
   const [loads, setLoads] = useState(0);
+  const title = opened && "title" in opened ? opened.title : null;
+
+  // The page's metadata can't do this: only the browser has the board.
+  useEffect(() => {
+    if (title) document.title = `${title} · Deckmap`;
+  }, [title]);
 
   useEffect(() => {
     let left = false;
@@ -57,12 +68,21 @@ function OpenBoard({ sessionKey, boardId }: { sessionKey: string; boardId: strin
     };
     document.addEventListener("visibilitychange", saveIfHidden);
 
+    // Without this, Ctrl+S offers to save the web page.
+    const saveOnShortcut = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey) return;
+      if (event.key.toLowerCase() !== "s") return;
+      event.preventDefault();
+      void session?.autosave?.flush();
+    };
+    window.addEventListener("keydown", saveOnShortcut);
+
     openSession(sessionKey, boardId, getToken).then(
       (result) => {
         if (left) return;
         session = result;
         keepSession(sessionKey, result);
-        setOpened({ session: result });
+        setOpened({ session: result, title: result.board.title });
       },
       (error) => {
         if (!left) setOpened({ error });
@@ -71,6 +91,7 @@ function OpenBoard({ sessionKey, boardId }: { sessionKey: string; boardId: strin
     return () => {
       left = true;
       document.removeEventListener("visibilitychange", saveIfHidden);
+      window.removeEventListener("keydown", saveOnShortcut);
       void session?.autosave?.flush();
     };
   }, [sessionKey, boardId, getToken, loads]);
@@ -91,19 +112,25 @@ function OpenBoard({ sessionKey, boardId }: { sessionKey: string; boardId: strin
   const { session } = opened;
   return (
     <>
-      <div className="flex min-h-12 items-center gap-2 border-b bg-card px-4 sm:px-6">
-        <Button variant="ghost" size="icon" className="-ml-2" asChild>
-          <Link href="/boards" aria-label="Your boards">
-            <ArrowLeft strokeWidth={1.5} />
-          </Link>
-        </Button>
-        <h1 className="min-w-0 flex-1 truncate font-heading text-lg">{session.board.title}</h1>
-        {session.autosave ? (
-          <SaveState autosave={session.autosave} />
-        ) : (
-          <p className="text-sm text-muted-foreground">View only</p>
+      <BoardBar>
+        <h1 className="min-w-0 truncate font-heading text-lg">{opened.title}</h1>
+        {session.autosave && (
+          <Rename
+            board={{ id: boardId, title: opened.title }}
+            onRenamed={(title) => {
+              renameSession(session, title);
+              setOpened({ session, title });
+            }}
+          />
         )}
-      </div>
+        <div className="ml-auto shrink-0">
+          {session.autosave ? (
+            <SaveState autosave={session.autosave} />
+          ) : (
+            <p className="text-sm text-muted-foreground">View only</p>
+          )}
+        </div>
+      </BoardBar>
       {session.autosave && (
         <SaveProblem
           autosave={session.autosave}
@@ -123,6 +150,7 @@ function OpenBoard({ sessionKey, boardId }: { sessionKey: string; boardId: strin
         }}
       >
         <Canvas
+          title={opened.title}
           scene={copyScene(session.scene)}
           readOnly={!session.autosave}
           onChange={(scene) => changeScene(session, scene)}
@@ -132,7 +160,53 @@ function OpenBoard({ sessionKey, boardId }: { sessionKey: string; boardId: strin
   );
 }
 
-const useSaveStatus = (autosave: Autosave) =>
+/** Shown in every state of the page, so there is always a way back. */
+function BoardBar({ children }: { children?: ReactNode }) {
+  return (
+    <div className="flex min-h-12 items-center gap-2 border-b bg-card px-4 sm:px-6">
+      <Button variant="ghost" size="icon" className="-ml-2" asChild>
+        <Link href="/boards" aria-label="Your boards">
+          <ArrowLeft strokeWidth={1.5} />
+        </Link>
+      </Button>
+      {children}
+    </div>
+  );
+}
+
+function Rename({
+  board,
+  onRenamed,
+}: {
+  board: { id: string; title: string };
+  onRenamed: (title: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+
+  return (
+    <>
+      <Button
+        ref={buttonRef}
+        variant="ghost"
+        size="icon"
+        aria-label="Rename board"
+        onClick={() => setOpen(true)}
+      >
+        <Pencil strokeWidth={1.5} />
+      </Button>
+      <RenameDialog
+        board={board}
+        open={open}
+        onClose={() => setOpen(false)}
+        onRenamed={(renamed) => onRenamed(renamed.title)}
+        restoreFocus={() => buttonRef.current?.focus()}
+      />
+    </>
+  );
+}
+
+const useSaveStatus =(autosave: Autosave) =>
   useSyncExternalStore(autosave.subscribe, autosave.status, autosave.status);
 
 const statusText: Record<SaveStatus, string> = {
@@ -228,24 +302,29 @@ function OpenError({ error, onRetry }: { error: unknown; onRetry: () => void }) 
     );
   }
   return (
-    <div
-      role="alert"
-      className="m-auto flex max-w-md flex-col items-center gap-4 px-4 text-center"
-    >
-      <p>{message}</p>
-      {action}
-    </div>
+    <>
+      <BoardBar />
+      <div
+        role="alert"
+        className="m-auto flex max-w-md flex-col items-center gap-4 px-4 text-center"
+      >
+        <p>{message}</p>
+        {action}
+      </div>
+    </>
   );
 }
 
 export function LoadingBoard() {
   return (
-    <div role="status" className="flex flex-1 flex-col">
-      <span className="sr-only">Loading the board</span>
-      <div className="flex min-h-12 items-center border-b bg-card px-4 sm:px-6">
+    <>
+      <BoardBar>
         <Skeleton className="h-5 w-48" />
+      </BoardBar>
+      <div role="status" className="flex flex-1 flex-col">
+        <span className="sr-only">Loading the board</span>
+        <Skeleton className="flex-1 rounded-none" />
       </div>
-      <Skeleton className="flex-1 rounded-none" />
-    </div>
+    </>
   );
 }

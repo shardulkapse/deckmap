@@ -65,6 +65,11 @@ export function changeScene(session: Session, scene: Scene) {
   session.autosave?.changed(sceneKey(scene));
 }
 
+/** A session can outlast the page, so it needs the new title too. */
+export function renameSession(session: Session, title: string) {
+  session.board.title = title;
+}
+
 /** Call when a session goes on screen, so that its changes are looked after. */
 export function keepSession(key: string, session: Session) {
   sessions.set(key, session);

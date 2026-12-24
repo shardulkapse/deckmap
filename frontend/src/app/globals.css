@@ -101,8 +101,15 @@
   --color-selection: var(--primary);
   --island-bg-color: var(--popover);
 }
-/* The library: we don't store it, so anything added would be lost on reload. */
-.excalidraw.excalidraw .default-sidebar-trigger {
+/* What Excalidraw has no setting to remove. In order: the library, which we don't
+   store; the web embed tool, which shares its ID with the Mermaid one; and, in the
+   help window, shortcuts for images, the theme and the command palette, which are
+   off. The links in that window have to stay: Escape only works because it focuses one.
+   shortcut: the rows are found by position, check them when upgrading Excalidraw. */
+.excalidraw.excalidraw .default-sidebar-trigger,
+.excalidraw.excalidraw [data-testid="toolbar-embeddable"]:has(~ [data-testid="toolbar-laser"]),
+.excalidraw.excalidraw .HelpDialog__island--tools .HelpDialog__shortcut:nth-child(10),
+.excalidraw.excalidraw .HelpDialog__island--view .HelpDialog__shortcut:is(:nth-child(12), :nth-child(15)) {
   display: none;
 }
 /* In dark mode Excalidraw inverts whatever is drawn on the canvas. */
