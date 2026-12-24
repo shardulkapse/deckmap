@@ -1,10 +1,19 @@
 "use client";
 
-import { Excalidraw, MainMenu } from "@excalidraw/excalidraw";
+import {
+  CaptureUpdateAction,
+  convertToExcalidrawElements,
+  Excalidraw,
+  MainMenu,
+  viewportCoordsToSceneCoords,
+} from "@excalidraw/excalidraw";
 import "@excalidraw/excalidraw/index.css";
+import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { useTheme } from "next-themes";
 import { useLayoutEffect } from "react";
+import { freeSpot, noteBox } from "@/lib/note";
 import type { Scene } from "./scene";
+import type { AddNote } from "./to-notes";
 
 /** Load this with `ssr: false`: Excalidraw needs a browser even to be imported. */
 export default function Canvas({
@@ -12,11 +21,13 @@ export default function Canvas({
   scene,
   readOnly,
   onChange,
+  onReady,
 }: {
   title: string;
   scene: Scene;
   readOnly: boolean;
   onChange: (scene: Scene) => void;
+  onReady: (addNote: AddNote) => void;
 }) {
   const { resolvedTheme } = useTheme();
 
@@ -36,6 +47,11 @@ export default function Canvas({
       name={title.replace(/[\\/:*?"<>|]/g, "-")}
       initialData={{ ...scene, scrollToContent: true }}
       onChange={(elements, appState) => onChange({ elements, appState })}
+      excalidrawAPI={(api) => onReady((note, at) => void addNote(api, note, at))}
+      onLinkOpen={(element, event) => {
+        // "Slide 7" isn't a web address. Step 5b opens the slide here.
+        if (element.customData?.slide) event.preventDefault();
+      }}
       viewModeEnabled={readOnly}
       theme={resolvedTheme === "dark" ? "dark" : "light"}
       langCode="en"
@@ -63,4 +79,43 @@ export default function Canvas({
       </MainMenu>
     </Excalidraw>
   );
+}
+
+async function addNote(
+  api: ExcalidrawImperativeAPI,
+  ...[note, at]: Parameters<AddNote>
+) {
+  const appState = api.getAppState();
+  const { offsetLeft, offsetTop, width, height } = appState;
+  const centre = viewportCoordsToSceneCoords(
+    at ?? { clientX: offsetLeft + width / 2, clientY: offsetTop + height / 2 },
+    appState,
+  );
+  const box = noteBox(note);
+  // The first text on a board would otherwise be measured in another font, and not fit
+  // its box. If the font can't be loaded, the note still goes in.
+  await document.fonts.load("16px Excalifont", box.label.text).catch(() => {});
+
+  const [container, ...text] = convertToExcalidrawElements([box]);
+  const elements = api.getSceneElementsIncludingDeleted();
+  const { width: boxWidth, height: boxHeight } = container;
+  const spot = { x: centre.x - boxWidth / 2, y: centre.y - boxHeight / 2 };
+  // A dropped note stays where it was let go.
+  const { x, y } = at
+    ? spot
+    : freeSpot(
+        { ...spot, width: boxWidth, height: boxHeight },
+        elements.filter((element) => !element.isDeleted),
+      );
+  api.updateScene({
+    elements: [
+      ...elements,
+      ...[container, ...text].map((element) => ({
+        ...element,
+        x: element.x + x,
+        y: element.y + y,
+      })),
+    ],
+    captureUpdate: CaptureUpdateAction.IMMEDIATELY, // One step to undo.
+  });
 }

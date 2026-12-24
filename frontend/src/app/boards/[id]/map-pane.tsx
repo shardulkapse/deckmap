@@ -9,6 +9,7 @@ import { api, errorMessage } from "@/lib/api";
 import type { BoardMap } from "@/lib/map-layout";
 import type { MapProgress } from "@/lib/map-progress";
 import { MapStatus } from "./map-status";
+import type { ToNotes } from "./to-notes";
 
 const MapView = dynamic(() => import("./map-view"), { ssr: false, loading: LoadingMap });
 
@@ -17,17 +18,19 @@ export function MapPane({
   boardId,
   progress,
   onRetry,
+  toNotes,
 }: {
   boardId: string;
   progress: MapProgress;
   onRetry: () => void;
+  toNotes?: ToNotes;
 }) {
   if (progress.status === "checking") return <LoadingMap />;
-  if (progress.status === "ready") return <ReadyMap boardId={boardId} />;
+  if (progress.status === "ready") return <ReadyMap boardId={boardId} toNotes={toNotes} />;
   return <MapStatus progress={progress} onRetry={onRetry} />;
 }
 
-function ReadyMap({ boardId }: { boardId: string }) {
+function ReadyMap({ boardId, toNotes }: { boardId: string; toNotes?: ToNotes }) {
   const { getToken } = useAuth();
   const [loaded, setLoaded] = useState<{ map: BoardMap } | { error: unknown } | null>(null);
   const [loads, setLoads] = useState(0);
@@ -48,7 +51,9 @@ function ReadyMap({ boardId }: { boardId: string }) {
   }, [boardId, getToken, loads]);
 
   if (!loaded) return <LoadingMap />;
-  if ("map" in loaded) return <MapView boardId={boardId} map={loaded.map} />;
+  if ("map" in loaded) {
+    return <MapView boardId={boardId} map={loaded.map} toNotes={toNotes} />;
+  }
   return (
     <div
       role="alert"

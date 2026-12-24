@@ -82,7 +82,7 @@ Django checks these before saving:
 - **Canvas as JSONB, map as rows.** Excalidraw owns the scene format and it is always loaded and saved whole. The map has real relationships that foreign keys can check.
 - **Board lists leave out `scene`.** Django selects every column by default.
 - **Saves use optimistic locking.** The update only applies if `scene_version` still matches; otherwise the API returns 409. The check and the write are one SQL statement, so two saves at the same moment can't both succeed.
-- **Links from notes to sources live in the scene.** A dragged card stores its card ID and slide number in the Excalidraw element's `customData`. Card IDs stay stable because a ready map is never regenerated.
+- **Links from notes to sources live in the scene.** A dragged card or figure stores its card ID and slide number in the Excalidraw element's `customData`. Postgres can't put a foreign key inside JSON, so nothing guarantees that the card exists. That is fine here: card IDs stay stable because a ready map is never regenerated.
 - **Image insertion on the canvas is disabled.** It is outside the scope and would bloat autosaves.
 - **Autosave (`frontend/src/lib/autosave.ts`).** Saves 3 seconds after the first unsaved change, one save at a time, and again when the page is hidden or left. A 409 may be our own earlier save whose answer was lost, so the browser compares the server's scene with what it sent. If they differ, the user picks a version: nothing is merged or overwritten without asking.
 - **The canvas is taken away when you leave its page.** Next.js only hides pages, and Excalidraw would come back with the scene it first loaded, which autosave would then write over newer notes.
@@ -144,6 +144,16 @@ Selecting a card opens `card-details.tsx` over the map, never over the notes. On
 - **A figure's slide tag switches the slide shown**, because a figure can come from another slide than its card.
 - **Weak spots are amber:** an icon on the card, and the explanation in its details. A button fades every other card. A mismatch is listed on both cards its figures belong to (`frontend/src/lib/weak-spots.ts`), with the two values side by side.
 - **An unconfirmed figure is not a weak spot.** The slide may say "Forty" where the AI wrote "40", so the details only say, in grey, that it wasn't found word for word.
+
+### From the map to the notes
+`frontend/src/lib/note.ts` decides what a note is, `to-notes.tsx` handles the drag and the button, and `canvas.tsx` puts the note on the canvas.
+- **A note is one box with text in it:** the card's title, or the figure's value and label, and then "Slide 7". A separate tag would need a group, which is harder to edit, and the box would grow over it.
+- **The source is stored twice.** `customData` holds `{ card, slide }`, on the box and on its text. Excalidraw's own `link` is "Slide 7", which makes the box clickable. Both survive editing, copying and saving, and don't depend on the visible text.
+- **A figure keeps its own slide**, which can differ from its card's.
+- **Dragging uses the browser's own drag and drop**, with a mouse and from 1280px. There, dragging a card no longer pans the map, but dragging the background does. On touch screens, cards still pan it.
+- **"Add to notes" does the same without dragging**, for phones and the keyboard. The note goes in the middle of the notes, or below anything already there.
+- A read-only board has neither.
+- Not done yet: clicking a note's link does nothing. It has to check that the card is in this board's map, because a note can be pasted from another board.
 
 ### Calling Gemini
 `request_map` in `backend/boards/gemini.py`. Facts checked in December 2026.

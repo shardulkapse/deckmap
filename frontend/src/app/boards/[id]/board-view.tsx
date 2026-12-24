@@ -18,6 +18,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { errorMessage } from "@/lib/api";
 import type { Autosave, SaveStatus } from "@/lib/autosave";
+import type { Note } from "@/lib/note";
 import { RenameDialog } from "../rename-dialog";
 import { MapPane } from "./map-pane";
 import { useMapProgress } from "./map-status";
@@ -32,6 +33,7 @@ import {
   renameSession,
   type Session,
 } from "./session";
+import { type AddNote, NOTE_DRAG, type ToNotes } from "./to-notes";
 
 const Canvas = dynamic(() => import("./canvas"), {
   ssr: false,
@@ -57,6 +59,14 @@ function OpenBoard({ sessionKey, boardId }: { sessionKey: string; boardId: strin
   const title = opened && "title" in opened ? opened.title : null;
   const isOpen = opened !== null && "session" in opened;
   const { progress, retry } = useMapProgress(boardId, isOpen);
+  const addNoteRef = useRef<AddNote>(null);
+  const draggedRef = useRef<Note>(null);
+  const [toNotes] = useState<ToNotes>(() => ({
+    add: (...args) => addNoteRef.current?.(...args),
+    drag: (note) => {
+      draggedRef.current = note;
+    },
+  }));
 
   // The page's metadata can't do this: only the browser has the board.
   useEffect(() => {
@@ -149,7 +159,12 @@ function OpenBoard({ sessionKey, boardId }: { sessionKey: string; boardId: strin
         map={
           // A board without a PDF is only notes.
           progress.status !== "none" && (
-            <MapPane boardId={boardId} progress={progress} onRetry={retry} />
+            <MapPane
+              boardId={boardId}
+              progress={progress}
+              onRetry={retry}
+              toNotes={session.autosave ? toNotes : undefined}
+            />
           )
         }
         notes={
@@ -158,8 +173,14 @@ function OpenBoard({ sessionKey, boardId }: { sessionKey: string; boardId: strin
             scene={copyScene(session.scene)}
             readOnly={!session.autosave}
             onChange={(scene) => changeScene(session, scene)}
+            onReady={(addNote) => {
+              addNoteRef.current = addNote;
+            }}
           />
         }
+        onDropNote={(at) => {
+          if (draggedRef.current) toNotes.add(draggedRef.current, at);
+        }}
       />
     </>
   );
@@ -169,7 +190,15 @@ function OpenBoard({ sessionKey, boardId }: { sessionKey: string; boardId: strin
  * Notes and map side by side, or as tabs where there isn't room. Both always stay in
  * place and keep their size, so switching tabs resets neither of them.
  */
-function Panes({ notes, map }: { notes: ReactNode; map: ReactNode }) {
+function Panes({
+  notes,
+  map,
+  onDropNote,
+}: {
+  notes: ReactNode;
+  map: ReactNode;
+  onDropNote: (at: { clientX: number; clientY: number }) => void;
+}) {
   // Some of Excalidraw's buttons ignore `invisible`, which content-visibility hides.
   const pane =
     "col-start-1 row-start-1 min-h-0 min-w-0 max-xl:data-[state=inactive]:invisible max-xl:data-[state=inactive]:[content-visibility:hidden]";
@@ -191,11 +220,14 @@ function Panes({ notes, map }: { notes: ReactNode; map: ReactNode }) {
           forceMount
           value="notes"
           className={map ? pane : "min-h-0 min-w-0"}
-          // Excalidraw's settings don't cover this: a dropped drawing would replace the notes.
           onDropCapture={(event) => {
-            if (!event.dataTransfer.types.includes("Files")) return;
+            const { types } = event.dataTransfer;
+            const isNote = types.includes(NOTE_DRAG);
+            // Excalidraw's settings don't cover files: a dropped drawing would replace the notes.
+            if (!isNote && !types.includes("Files")) return;
             event.preventDefault();
             event.stopPropagation();
+            if (isNote) onDropNote({ clientX: event.clientX, clientY: event.clientY });
           }}
         >
           {notes}

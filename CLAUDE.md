@@ -75,6 +75,11 @@ Run the backend and frontend tests, the lint and the build before calling a chan
 6. Notes to diagram, and image export
 7. Tests, deployment, sample board and README
 
+### Step 5 in detail
+
+- Done: dragging a card or figure into the notes, "Add to notes", and storing the link to its slide (`frontend/src/lib/note.ts`, `frontend/src/app/boards/[id]/to-notes.tsx`, `addNote` in `canvas.tsx`).
+- Next: clicking a note's link opens its card at that slide. Then check slides in the production build.
+
 ### Step 4 in detail
 
 - Done: `GET /api/boards/{id}/map` and `GET /api/boards/{id}/pdf-url`, with ownership and sample tests.

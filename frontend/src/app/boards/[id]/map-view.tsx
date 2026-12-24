@@ -21,12 +21,20 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { MapCard } from "@/components/map-card";
 import { Button } from "@/components/ui/button";
 import { type BoardMap, CARD, curve, layoutMap } from "@/lib/map-layout";
+import { cardNote } from "@/lib/note";
 import { weakSpotsByCard } from "@/lib/weak-spots";
 import { CardDetails } from "./card-details";
 import { usePdf } from "./slide";
+import { draggableNote, type ToNotes, useCanDrag } from "./to-notes";
 
 type CardNode = Node<
-  { title: string; slide: number; weak: boolean; faded: boolean },
+  {
+    title: string;
+    slide: number;
+    weak: boolean;
+    faded: boolean;
+    drag?: ReturnType<typeof draggableNote>;
+  },
   "card"
 >;
 type LinkEdge = Edge<
@@ -39,7 +47,16 @@ const nodeTypes = { card: CardOnMap };
 const edgeTypes = { link: LinkOnMap };
 
 /** The cards and arrows. Load this with `ssr: false`, to keep it out of other pages. */
-export default function MapView({ boardId, map }: { boardId: string; map: BoardMap }) {
+export default function MapView({
+  boardId,
+  map,
+  toNotes,
+}: {
+  boardId: string;
+  map: BoardMap;
+  toNotes?: ToNotes;
+}) {
+  const canDrag = useCanDrag();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showWeak, setShowWeak] = useState(false);
   const placed = useMemo(() => layoutMap(map), [map]);
@@ -123,11 +140,12 @@ export default function MapView({ boardId, map }: { boardId: string; map: BoardM
           slide: card.slide,
           weak,
           faded: selectedId === null ? showWeak && !weak : !near.has(id),
+          drag: toNotes && canDrag ? draggableNote(toNotes, cardNote(card)) : undefined,
         },
       };
     });
     return { nodes, edges };
-  }, [placed, weakSpots, selectedId, showWeak]);
+  }, [placed, weakSpots, selectedId, showWeak, toNotes, canDrag]);
 
   return (
     <div ref={paneRef} className="relative size-full overflow-hidden">
@@ -189,6 +207,7 @@ export default function MapView({ boardId, map }: { boardId: string; map: BoardM
           card={selected.card}
           weakSpots={weakSpots.get(selected.card.id) ?? []}
           openPdf={openPdf}
+          toNotes={toNotes}
           onClose={close}
         />
       )}
@@ -198,7 +217,8 @@ export default function MapView({ boardId, map }: { boardId: string; map: BoardM
 
 function CardOnMap({ data, selected }: NodeProps<CardNode>) {
   return (
-    <>
+    // `nopan` stops React Flow from moving the map as well.
+    <div {...data.drag} className={data.drag ? "nopan size-full" : "size-full"}>
       <Handle type="target" position={Position.Left} className="invisible" />
       <MapCard
         title={data.title}
@@ -210,7 +230,7 @@ function CardOnMap({ data, selected }: NodeProps<CardNode>) {
         }`}
       />
       <Handle type="source" position={Position.Right} className="invisible" />
-    </>
+    </div>
   );
 }
 

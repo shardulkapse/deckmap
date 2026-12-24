@@ -216,6 +216,12 @@ class BoardApiTests(TestCase):
         self.assertEqual(board.scene_version, 1)
         self.assertGreater(board.updated_at, self.board.updated_at)
 
+    def test_a_note_keeps_the_link_to_its_slide(self):
+        note = {"link": "Slide 7", "customData": {"card": 12, "slide": 7}}
+        save_scene(self.client, self.board.id, 0, {"elements": [note]})
+        response = self.client.get(f"/api/boards/{self.board.id}")
+        self.assertEqual(response.json()["scene"]["elements"], [note])
+
     def test_a_stale_save_gets_409_and_keeps_the_newer_scene(self):
         save_scene(self.client, self.board.id, 0)
         response = save_scene(self.client, self.board.id, 0, scene=OLD_SCENE)

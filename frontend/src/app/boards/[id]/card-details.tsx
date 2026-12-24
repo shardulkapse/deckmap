@@ -12,8 +12,10 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import type { MapCard } from "@/lib/map-layout";
+import { cardNote, figureNote } from "@/lib/note";
 import type { CardWeakSpot } from "@/lib/weak-spots";
 import { Slide, type usePdf } from "./slide";
+import { AddToNotes, draggableNote, type ToNotes, useCanDrag } from "./to-notes";
 
 type Figure = MapCard["figures"][number];
 
@@ -22,12 +24,14 @@ export function CardDetails({
   card,
   weakSpots,
   openPdf,
+  toNotes,
   onClose,
   ref,
 }: {
   card: MapCard;
   weakSpots: CardWeakSpot[];
   openPdf: ReturnType<typeof usePdf>;
+  toNotes?: ToNotes;
   onClose: () => void;
   ref: Ref<HTMLElement>;
 }) {
@@ -90,6 +94,11 @@ export function CardDetails({
       </div>
 
       <p className="leading-relaxed">{card.explanation}</p>
+      {toNotes && (
+        <div>
+          <AddToNotes onAdd={() => toNotes.add(cardNote(card))} />
+        </div>
+      )}
 
       {weakSpots.map((spot) => (
         <div key={spot.id} className="flex flex-col gap-2 rounded-lg bg-warning/10 p-3">
@@ -117,7 +126,14 @@ export function CardDetails({
           <h3 className="font-medium">Key figures</h3>
           <ul className="divide-y">
             {card.figures.map((figure) => (
-              <FigureRow key={figure.id} figure={figure} shown={slide} onShow={show} />
+              <FigureRow
+                key={figure.id}
+                card={card}
+                figure={figure}
+                toNotes={toNotes}
+                shown={slide}
+                onShow={show}
+              />
             ))}
           </ul>
         </div>
@@ -128,13 +144,22 @@ export function CardDetails({
 
 type ShowSlide = { shown: number; onShow: (slide: number) => void };
 
-function FigureRow({ figure, ...showSlide }: { figure: Figure } & ShowSlide) {
+function FigureRow({
+  card,
+  figure,
+  toNotes,
+  ...showSlide
+}: { card: MapCard; figure: Figure; toNotes?: ToNotes } & ShowSlide) {
+  const canDrag = useCanDrag();
+  const note = figureNote(card, figure);
+  const drag = toNotes && canDrag ? draggableNote(toNotes, note) : undefined;
   return (
-    <li className="flex flex-col gap-1 py-2">
+    <li {...drag} className={`flex flex-col gap-1 py-2 ${drag ? "cursor-grab" : ""}`}>
       <div className="flex items-baseline gap-3">
         <span className="min-w-0 flex-1 text-muted-foreground">{figure.label}</span>
         <span className="max-w-1/2 text-right font-medium break-words">{figure.value}</span>
         <SlideButton slide={figure.slide} {...showSlide} />
+        {toNotes && <AddToNotes name={figure.label} onAdd={() => toNotes.add(note)} />}
       </div>
       {!figure.confirmed && (
         // Not a weak spot: the slide may say "Forty" where the AI wrote "40".
