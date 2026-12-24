@@ -79,7 +79,7 @@ Django checks these before saving:
 - **Ownership is stored once, on boards.** Documents and everything below reach their owner through the board, so two copies can't disagree.
 - **Canvas as JSONB, map as rows.** Excalidraw owns the scene format and it is always loaded and saved whole. The map has real relationships that foreign keys can check.
 - **Board lists leave out `scene`.** Django selects every column by default.
-- **Saves use optimistic locking.** The update only applies if `scene_version` still matches; otherwise the API returns 409.
+- **Saves use optimistic locking.** The update only applies if `scene_version` still matches; otherwise the API returns 409. The check and the write are one SQL statement, so two saves at the same moment can't both succeed.
 - **Links from notes to sources live in the scene.** A dragged card stores its card ID and slide number in the Excalidraw element's `customData`. Card IDs stay stable because a ready map is never regenerated.
 - **Image insertion on the canvas is disabled.** It is outside the scope and would bloat autosaves.
 
@@ -130,8 +130,12 @@ The browser sends Clerk's session token as `Authorization: Bearer <token>`. Djan
 | `GET /api/sample` | The sample board's ID |
 
 - Every request needs a verified Clerk token, except `GET /api/health`, `GET /api/sample` and `GET` requests for the sample board.
-- Someone else's board returns 404, not 403.
-- The sample board rejects all writes.
+- Someone else's board returns 404, not 403, with the same body as a missing one.
+- Without a token, any board but the sample returns 401, whether or not it exists.
+- The sample board rejects all writes with 403, even from its owner, and is left out of their board list.
+- Saving a scene sends `scene` and `scene_version` (the version it was based on) and returns the new version.
+- A scene must be an object with an `elements` list. Django doesn't check the elements, because Excalidraw owns that format.
+- Request bodies are limited to 2 MB, not counting uploaded files. A larger scene returns 413. The figure is a starting point: test it with a large drawing.
 - Slides are rendered with pdf.js and image export uses Excalidraw, both in the browser.
 
 ## Still open (step 3)

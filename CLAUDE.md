@@ -55,6 +55,7 @@ From `backend/`, with `.venv` active:
 - `python manage.py runserver`
 - `python manage.py test`
 - `python manage.py makemigrations --check`
+- `python manage.py create_test_boards <clerk_user_id>` (until step 3 creates boards from PDFs)
 
 From `frontend/`:
 - `npm run dev`
@@ -78,6 +79,7 @@ Run the backend tests, the lint and the build before calling a change finished.
 - Done: project setup, and the `users` and `boards` tables
 - Done: Clerk token check in Django (`backend/users/authentication.py`; rules in `docs/schema-and-api.md`)
 - Done: Clerk sign-in in Next.js, sending the token to Django
-- Next: board endpoints (list, open, rename, delete, save scene) with ownership tests. The API only creates boards from a PDF, so until step 3 a management command creates test boards.
+- Done: board endpoints (list, open, rename, delete, save scene) with ownership tests (`backend/boards/views.py`). `GET /api/sample` waits until step 7, when there is a sample to return.
+- Next: the board list screen
 - Then: the Excalidraw canvas with autosave and handling for the 409 conflict
 - `frontend/src/app/api-status.tsx` is temporary. Remove it when the board list exists.
