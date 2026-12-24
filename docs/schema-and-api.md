@@ -99,6 +99,17 @@ Runs inside a normal request while the browser polls for status.
 - A ready document is never processed again.
 - Gunicorn needs threads and a timeout above its 30-second default.
 
+## Sign-in
+The browser sends Clerk's session token as `Authorization: Bearer <token>`. Django checks it in `users/authentication.py`, then finds or creates the user from `sub`.
+
+- **Signature:** RS256 only, with Clerk's public keys from `CLERK_JWKS_URL`. The keys are cached for 5 minutes, so a key change in Clerk needs no update here.
+- **Time:** `exp` and `nbf`, with 5 seconds of leeway.
+- **Site:** `azp` must be in `CORS_ALLOWED_ORIGINS`.
+- `exp`, `nbf`, `sub` and `azp` must all be present. Clerk allows a missing `azp`; we don't, because the only client is a browser app.
+- A missing or bad token returns 401. If Clerk's keys can't be fetched, the API returns 503, so an outage doesn't look like being signed out.
+- A bad token is rejected even on public endpoints. Send a valid one or none.
+- Tokens are not checked with Clerk on each request, so one still works after sign-out until it expires.
+
 ## API
 
 | Endpoint | Purpose |

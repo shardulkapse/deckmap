@@ -9,7 +9,7 @@ In progress. So far: project setup, and the user and board tables.
 
 ## Run it locally
 
-You need Python 3.12 or newer, Node 22 and a Neon database.
+You need Python 3.12 or newer, Node 22, a Neon database and a Clerk application.
 
 ### Backend
 
@@ -26,7 +26,7 @@ pip install -r requirements.txt
 python -c "import secrets; print(secrets.token_urlsafe(50))"
 ```
 
-Copy `.env.example` to `.env`. Set `SECRET_KEY` to the string that command printed, and `DATABASE_URL` to your Neon connection string. Then:
+Copy `.env.example` to `.env`. Set `SECRET_KEY` to the string that command printed, `DATABASE_URL` to your Neon connection string and `CLERK_JWKS_URL` to the JWKS URL on Clerk's API keys page. Then:
 
 ```
 python manage.py migrate

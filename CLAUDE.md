@@ -64,7 +64,8 @@ Run the backend tests, the lint and the build before calling a change finished.
 ### Step 2 in detail
 
 - Done: project setup, and the `users` and `boards` tables
-- Next: Clerk token check. Plan, awaiting final approval: a DRF authentication class using PyJWT. It verifies the signature with Clerk's PEM public key from an environment variable, allows only RS256, checks expiry and that `azp` is a known frontend origin, then finds or creates the user from `sub`. Tests cover forged, expired and wrong-origin tokens.
+- Done: Clerk token check in Django (`backend/users/authentication.py`; rules in `docs/schema-and-api.md`)
+- Next: Clerk sign-in in Next.js, sending the token to Django
 - Then: board endpoints (list, open, rename, delete, save scene) with ownership tests. The API only creates boards from a PDF, so until step 3 a management command creates test boards.
 - Then: the Excalidraw canvas with autosave and handling for the 409 conflict
 - `frontend/src/app/api-status.tsx` is temporary. Remove it when the board list exists.

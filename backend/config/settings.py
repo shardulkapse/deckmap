@@ -14,10 +14,11 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 env = environ.Env()
 environ.Env.read_env(BASE_DIR / ".env")
 
-# There are no defaults for these two, so a missing value stops the app at
+# There are no defaults for these three, so a missing value stops the app at
 # startup instead of letting it run with an unsafe or wrong setting.
 SECRET_KEY = env("SECRET_KEY")
 DATABASES = {"default": env.db("DATABASE_URL")}
+CLERK_JWKS_URL = env("CLERK_JWKS_URL")
 
 # Off unless switched on: debug pages expose settings and source code.
 DEBUG = env.bool("DEBUG", default=False)
@@ -54,13 +55,13 @@ WSGI_APPLICATION = "config.wsgi.application"
 # so changing it later means rebuilding those foreign keys by hand.
 AUTH_USER_MODEL = "users.User"
 
+# Our frontends. The token check also only accepts tokens issued to these sites.
 CORS_ALLOWED_ORIGINS = env.list("CORS_ALLOWED_ORIGINS", default=[])
 
 REST_FRAMEWORK = {
     # Every endpoint is private unless its view says otherwise.
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
-    # Empty for now. The Clerk token check goes here next.
-    "DEFAULT_AUTHENTICATION_CLASSES": [],
+    "DEFAULT_AUTHENTICATION_CLASSES": ["users.authentication.ClerkAuthentication"],
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
 }
 
