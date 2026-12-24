@@ -95,6 +95,7 @@ class BoardApiTests(TestCase):
             "open": lambda: client.get(url),
             "rename": lambda: client.patch(url, {"title": "Changed"}, format="json"),
             "save": lambda: save_scene(client, board_id, 0),
+            "document": lambda: client.get(f"{url}/document"),
             "process": lambda: client.post(f"{url}/process"),
             "delete": lambda: client.delete(url),
         }
@@ -140,7 +141,7 @@ class BoardApiTests(TestCase):
         clients = ((APIClient(), 401), (self.client, 403), (client_for(self.other_user), 403))
         for client, expected in clients:
             for name, send in self.requests(client, self.sample.id).items():
-                if name != "open":
+                if name not in ("open", "document"):
                     with self.subTest(name, expected=expected):
                         self.assertEqual(send().status_code, expected)
         self.assert_unchanged(self.sample)

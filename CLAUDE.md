@@ -69,7 +69,7 @@ Run the backend and frontend tests, the lint and the build before calling a chan
 
 1. Done: schema and API design
 2. Done: Clerk sign-in with token checks in Django, and a canvas that saves and reopens
-3. PDF upload, map generation and validation
+3. Done: PDF upload, map generation and validation
 4. Map view, card details, source slides and weak spots
 5. Dragging cards into notes
 6. Notes to diagram, and image export
@@ -81,7 +81,7 @@ Run the backend and frontend tests, the lint and the build before calling a chan
 - Done: upload screen on `/boards` (`frontend/src/app/boards/new-board.tsx`). Closing the dialog cancels the upload.
 - Done: map tables, and validation of the AI's output (`backend/boards/map_output.py`).
 - Done: processing. `POST /api/boards/{id}/process` claims the document, checks the daily limits, calls Gemini and saves the map (`backend/boards/processing.py`, `backend/boards/gemini.py`). Tried once with the real Gemini, on a PDF without figures.
-- Processing status on the board
+- Done: processing status on the board. Opening a board starts its map (`frontend/src/lib/map-progress.ts`, `frontend/src/app/boards/[id]/map-status.tsx`). "Map ready" in the top bar stands in for the map until step 4.
 
 Gemini's free tier can't serve users in the EEA, Switzerland or the UK (terms checked December 2026). Before deploying in step 7, limit uploads to approved accounts; the public demo is the sample board.
 

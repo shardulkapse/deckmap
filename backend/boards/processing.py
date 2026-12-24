@@ -59,6 +59,17 @@ def process(document, user):
         raise
 
 
+def current_state(document):
+    """The status and error code to show. Reports a claim that was abandoned, such as by a
+    restart, as failed. The row is left alone: the next claim will take it over."""
+    if (
+        document.status == Document.Status.PROCESSING
+        and document.started_at < timezone.now() - STALE_AFTER
+    ):
+        return {"status": Document.Status.FAILED, "error_code": "interrupted"}
+    return {"status": document.status, "error_code": document.error_code}
+
+
 @transaction.atomic
 def claim(document, user):
     """Reserves the document and one AI call. Returns the attempt number and the call,

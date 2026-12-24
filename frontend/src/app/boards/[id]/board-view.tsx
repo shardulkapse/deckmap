@@ -18,6 +18,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { errorMessage } from "@/lib/api";
 import type { Autosave, SaveStatus } from "@/lib/autosave";
 import { RenameDialog } from "../rename-dialog";
+import { MapStatus, useMapProgress } from "./map-status";
 import { copyScene } from "./scene";
 import {
   changeScene,
@@ -52,6 +53,8 @@ function OpenBoard({ sessionKey, boardId }: { sessionKey: string; boardId: strin
   >(null);
   const [loads, setLoads] = useState(0);
   const title = opened && "title" in opened ? opened.title : null;
+  const editable = opened !== null && "session" in opened && opened.session.autosave !== null;
+  const { progress, retry } = useMapProgress(boardId, editable);
 
   // The page's metadata can't do this: only the browser has the board.
   useEffect(() => {
@@ -123,9 +126,14 @@ function OpenBoard({ sessionKey, boardId }: { sessionKey: string; boardId: strin
             }}
           />
         )}
-        <div className="ml-auto shrink-0">
+        <div className="ml-auto flex shrink-0 gap-4">
           {session.autosave ? (
-            <SaveState autosave={session.autosave} />
+            <>
+              <p role="status" className="text-sm text-muted-foreground empty:hidden">
+                {progress.status === "ready" && "Map ready"}
+              </p>
+              <SaveState autosave={session.autosave} />
+            </>
           ) : (
             <p className="text-sm text-muted-foreground">View only</p>
           )}
@@ -140,6 +148,7 @@ function OpenBoard({ sessionKey, boardId }: { sessionKey: string; boardId: strin
           }}
         />
       )}
+      {session.autosave && <MapStatus progress={progress} onRetry={retry} />}
       <div
         className="min-h-0 flex-1"
         // Excalidraw's settings don't cover this: a dropped drawing would replace the notes.

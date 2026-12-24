@@ -10,6 +10,7 @@ from django.contrib.auth import get_user_model
 from django.db import IntegrityError, connection, transaction
 from django.test import TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
+from rest_framework.test import APIClient
 
 from . import gemini, processing
 from .models import AiCall, Board, Card, CardLink, Document, Figure, Slide, WeakSpot
@@ -239,6 +240,43 @@ class ProcessTests(ProcessingTestData, TestCase):
         self.assert_no_map()
         # Deleting the board doesn't give the call back.
         self.assertEqual(self.user.ai_calls.count(), 1)
+
+
+class DocumentStatusTests(ProcessingTestData, TestCase):
+    def status(self, client=None):
+        client = client or client_for(self.user)
+        return client.get(f"/api/boards/{self.document.board_id}/document")
+
+    def test_it_follows_processing(self):
+        self.assertEqual(self.status().json(), {"status": "pending", "error_code": ""})
+        self.gemini.side_effect = [gemini_response(http_status=429)]
+        with self.assertLogs("boards.processing", "ERROR"):
+            self.process()
+        self.assertEqual(self.status().json(), {"status": "failed", "error_code": "ai_busy"})
+        self.gemini.side_effect = [gemini_response()]
+        self.process()
+        self.assertEqual(self.status().json(), READY)
+
+    def test_an_abandoned_claim_is_shown_as_failed_without_changing_it(self):
+        interrupted = {"status": "failed", "error_code": "interrupted"}
+        for age, expected in ((4, {"status": "processing", "error_code": ""}), (6, interrupted)):
+            with self.subTest(minutes=age):
+                started_at = timezone.now() - timedelta(minutes=age)
+                Document.objects.update(status="processing", started_at=started_at)
+                self.assertEqual(self.status().json(), expected)
+                self.document.refresh_from_db()
+                self.assertEqual(self.document.status, "processing")
+
+    def test_who_can_see_it(self):
+        self.assertEqual(self.status(client_for(self.other_user)).status_code, 404)
+        self.assertEqual(self.status(APIClient()).status_code, 401)
+        Board.objects.filter(id=self.document.board_id).update(is_sample=True)
+        for client in (APIClient(), client_for(self.other_user)):
+            self.assertEqual(self.status(client).status_code, 200)
+
+    def test_a_board_without_a_pdf(self):
+        Document.objects.all().delete()
+        self.assertEqual(self.status().status_code, 404)
 
 
 class DailyLimitTests(ProcessingTestData, TestCase):

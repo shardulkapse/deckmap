@@ -196,12 +196,25 @@ class BoardScene(APIView):
         return Response({"scene_version": version + 1})
 
 
+def get_document(board):
+    document = Document.objects.filter(board=board).first()
+    if document is None:
+        raise NotFound("This board has no PDF.")
+    return document
+
+
+class BoardDocument(APIView):
+    permission_classes = [IsAuthenticatedOrReadOnly]  # For the sample, as in BoardDetail.
+
+    def get(self, request, board_id):
+        board = get_board(request, board_id, Board.objects.defer("scene"))
+        return Response(processing.current_state(get_document(board)))
+
+
 class BoardProcess(APIView):
     def post(self, request, board_id):
         board = get_editable_board(request, board_id)
-        document = Document.objects.filter(board=board).first()
-        if document is None:
-            raise NotFound("This board has no PDF.")
+        document = get_document(board)
         try:
             processing.process(document, request.user)
         except processing.LimitReached as error:
@@ -209,7 +222,4 @@ class BoardProcess(APIView):
 
         # Read again: this attempt or another one may have changed it, and the board
         # may have been deleted during the call.
-        outcome = Document.objects.filter(id=document.id).values("status", "error_code").first()
-        if outcome is None:
-            raise NotFound
-        return Response(outcome)
+        return Response(processing.current_state(get_document(board)))

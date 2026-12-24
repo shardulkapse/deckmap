@@ -119,6 +119,14 @@ A failed document can be retried. `error_code` is one of:
 - `ai_failed`: any other problem with the call
 - `map_rejected`: the answer didn't pass the checks below
 - `internal_error`: a fault in our code or the database
+- `interrupted`: never saved. The API shows it for a claim older than 5 minutes, such as after a restart, so the browser doesn't need to know that rule.
+
+### In the browser
+`frontend/src/lib/map-progress.ts` decides what to do, and `map-status.tsx` shows it on the board.
+- The board page starts processing, not the upload, so the upload can finish straight away. Opening a board whose PDF is still pending makes a Gemini call.
+- A failed map waits for "Try again", because each try uses up a daily call.
+- While the map is being made elsewhere, the page checks every 3 seconds. The tab that started it waits for the answer to `POST /process` instead.
+- Leaving the page doesn't stop anything: Django finishes without the browser.
 
 ### Calling Gemini
 `request_map` in `backend/boards/gemini.py`. Facts checked in December 2026.
@@ -185,6 +193,7 @@ The browser sends Clerk's session token as `Authorization: Bearer <token>`. Djan
 - Request bodies are limited to 2 MB, not counting uploaded files. A larger scene returns 413. The figure is a starting point: test it with a large drawing.
 - Slides are rendered with pdf.js and image export uses Excalidraw, both in the browser.
 - Processing returns 200 with the document's `status` and `error_code`, also when it failed or another request is already working on it. A board without a PDF returns 404.
+- `GET /api/boards/{id}/document` returns the same two fields, and changes nothing. It also returns 404 for a board without a PDF.
 
 ## Still open (step 3)
 - How well the real model copies figures and finds mismatches. The first real call (24 December 2026, 5 pages, 37 seconds) accepted our schema and made a good map, but that document had no figures.
