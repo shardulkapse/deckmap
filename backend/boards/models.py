@@ -46,3 +46,60 @@ class Board(models.Model):
 
     def __str__(self):
         return self.title
+
+
+class Document(models.Model):
+    """The PDF a board was made from."""
+
+    class Status(models.TextChoices):
+        PENDING = "pending"
+        PROCESSING = "processing"
+        READY = "ready"
+        FAILED = "failed"
+
+    # One-to-one adds a unique constraint, so a board can't have two documents.
+    board = models.OneToOneField(Board, on_delete=models.CASCADE, related_name="document")
+    filename = models.CharField(max_length=255)
+    storage_key = models.CharField(max_length=255)
+    page_count = models.PositiveSmallIntegerField()
+
+    status = models.CharField(
+        max_length=20, choices=Status.choices, default=Status.PENDING
+    )
+    # Goes up by one each time processing starts, so a slow attempt can tell that
+    # a newer one has replaced it.
+    attempt = models.PositiveIntegerField(default=0)
+    started_at = models.DateTimeField(null=True)
+    error_code = models.CharField(max_length=50, blank=True)
+    # The Gemini model that made the map.
+    model = models.CharField(max_length=100, blank=True)
+
+    class Meta:
+        db_table = "documents"
+
+    def __str__(self):
+        return self.filename
+
+
+class Slide(models.Model):
+    """One page of the PDF, with the text that key figures are checked against."""
+
+    document = models.ForeignKey(
+        Document,
+        on_delete=models.CASCADE,
+        related_name="slides",
+        db_index=False,  # The unique constraint's index starts with document.
+    )
+    number = models.PositiveSmallIntegerField()
+    text = models.TextField(blank=True)
+
+    class Meta:
+        db_table = "slides"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["document", "number"], name="slides_unique_number"
+            ),
+        ]
+
+    def __str__(self):
+        return f"Slide {self.number}"

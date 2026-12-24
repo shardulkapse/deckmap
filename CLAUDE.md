@@ -75,6 +75,16 @@ Run the backend and frontend tests, the lint and the build before calling a chan
 6. Notes to diagram, and image export
 7. Tests, deployment, sample board and README
 
+### Step 3 in detail
+
+- Done: upload backend. `POST /api/boards` checks the PDF (`backend/boards/pdf.py`), stores it (`backend/boards/storage.py`) and creates the board, document and slides.
+- Upload screen on `/boards`
+- Map tables, and validation of the AI's output
+- Processing: claim, Gemini call, daily limits
+- Processing status on the board
+
+Gemini's free tier can't serve users in the EEA, Switzerland or the UK (terms checked December 2026). Before deploying in step 7, limit uploads to approved accounts; the public demo is the sample board.
+
 ### Step 2 in detail
 
 - Done: project setup, and the `users` and `boards` tables

@@ -1,16 +1,22 @@
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from io import StringIO
+from io import BytesIO, StringIO
+from unittest.mock import patch
 
+from botocore.exceptions import EndpointConnectionError
 from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import CommandError, call_command
 from django.db import IntegrityError, connection, transaction
 from django.test import TestCase, TransactionTestCase, override_settings
 from django.test.utils import CaptureQueriesContext
+from pypdf import PdfWriter
+from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 from rest_framework.test import APIClient
 
-from .models import Board
+from . import pdf
+from .models import Board, Document, Slide
 
 OLD_SCENE = {"elements": [{"id": "old"}]}
 NEW_SCENE = {"elements": [{"id": "new"}]}
@@ -279,3 +285,167 @@ class CreateTestBoardsTests(TestCase):
         with self.assertRaises(CommandError):
             call_command("create_test_boards", "typo")
         self.assertFalse(get_user_model().objects.exists())
+
+
+def make_pdf(*pages, password=None):
+    """A PDF with one page for each string. An empty string makes a blank page."""
+    writer = PdfWriter()
+    font = DictionaryObject(
+        {
+            NameObject("/Type"): NameObject("/Font"),
+            NameObject("/Subtype"): NameObject("/Type1"),
+            NameObject("/BaseFont"): NameObject("/Helvetica"),
+        }
+    )
+    for text in pages:
+        page = writer.add_blank_page(width=400, height=300)
+        if text:
+            page[NameObject("/Resources")] = DictionaryObject(
+                {NameObject("/Font"): DictionaryObject({NameObject("/F1"): font})}
+            )
+            content = DecodedStreamObject()
+            content.set_data(f"BT /F1 12 Tf 20 200 Td ({text}) Tj ET".encode())
+            page[NameObject("/Contents")] = writer._add_object(content)
+    if password:
+        writer.encrypt(password)
+    file = BytesIO()
+    writer.write(file)
+    return file.getvalue()
+
+
+class UploadTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = get_user_model().objects.create(clerk_user_id="user_a")
+        cls.other_user = get_user_model().objects.create(clerk_user_id="user_b")
+
+    def setUp(self):
+        self.client = client_for(self.user)
+        # Stands in for Neon, so no test uses the network.
+        patcher = patch("boards.storage.client")
+        self.bucket = patcher.start()
+        self.addCleanup(patcher.stop)
+        self.bucket.put_object.side_effect = self.keep_upload
+
+    def keep_upload(self, *, Body, **options):
+        self.stored = {**options, "Body": Body.read()}
+
+    def upload(self, content=None, name="Q3 results.pdf", client=None):
+        if content is None:
+            content = make_pdf("Revenue rose 12%", "Costs fell")
+        file = SimpleUploadedFile(name, content, content_type="application/pdf")
+        return (client or self.client).post("/api/boards", {"file": file})
+
+    def assert_nothing_created(self):
+        self.assertEqual(Board.objects.count(), 0)
+        self.bucket.put_object.assert_not_called()
+
+    def test_an_upload_makes_a_board_a_document_and_slides(self):
+        content = make_pdf("Revenue rose 12%", "Costs fell")
+        response = self.upload(content)
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json()["title"], "Q3 results")
+        board = Board.objects.get(id=response.json()["id"])
+        self.assertEqual(board.owner, self.user)
+        self.assertEqual(board.document.filename, "Q3 results.pdf")
+        self.assertEqual(board.document.page_count, 2)
+        self.assertEqual(board.document.status, Document.Status.PENDING)
+        self.assertEqual(
+            list(board.document.slides.order_by("number").values_list("number", "text")),
+            [(1, "Revenue rose 12%"), (2, "Costs fell")],
+        )
+        # The whole file, although reading its text moved to the end of it.
+        self.assertEqual(self.stored["Body"], content)
+        self.assertEqual(self.stored["Key"], board.document.storage_key)
+        self.assertNotIn("results", board.document.storage_key)
+
+    def test_unusable_files_are_rejected_with_a_reason(self):
+        cases = {
+            "not a PDF": (b"hello", "isn't a PDF"),
+            "cut short": (make_pdf("Text")[:200], "damaged"),
+            "empty": (b"", "damaged"),
+            "password-protected": (make_pdf("Text", password="x"), "password-protected"),
+            "no pages": (make_pdf(), "no pages"),
+            "too many pages": (make_pdf(*["Text"] * 31), "31 pages"),
+            "mostly without text": (make_pdf("Text", "", ""), "no text"),
+        }
+        for name, (content, reason) in cases.items():
+            with self.subTest(name):
+                response = self.upload(content)
+                self.assertEqual(response.status_code, 400)
+                self.assertIn(reason, response.json()["file"][0])
+        self.assert_nothing_created()
+
+    def test_the_longest_document_with_some_picture_slides_is_accepted(self):
+        response = self.upload(make_pdf(*["Text", ""] * 15))
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(Slide.objects.count(), 30)
+
+    def test_a_request_without_a_file_is_rejected(self):
+        response = self.client.post("/api/boards", {"file": "text"})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("file", response.json())
+
+    def test_a_file_over_the_limit_is_rejected(self):
+        content = make_pdf("Text")
+        # One byte over is caught after the body is read, and 20 KB over before.
+        for over in (1, 20 * 1024):
+            with self.subTest(over=over), patch.object(pdf, "MAX_BYTES", len(content)):
+                response = self.upload(content + b" " * over)
+                self.assertEqual(response.status_code, 413)
+        self.assert_nothing_created()
+
+    def test_a_file_bigger_than_the_json_limit_is_accepted(self):
+        with override_settings(DATA_UPLOAD_MAX_MEMORY_SIZE=100):
+            self.assertEqual(self.upload().status_code, 201)
+
+    def test_uploading_needs_sign_in(self):
+        self.assertEqual(self.upload(client=APIClient()).status_code, 401)
+        self.assert_nothing_created()
+
+    def test_text_postgres_cannot_store_is_removed(self):
+        with patch("pypdf.PageObject.extract_text", return_value="a\0b\ud800c"):
+            self.assertEqual(self.upload(make_pdf("Text")).status_code, 201)
+        self.assertEqual(Slide.objects.get().text, "abc")
+
+    def test_a_filename_without_a_usable_title(self):
+        self.assertEqual(self.upload(name=" .pdf").json()["title"], "Untitled")
+        long = self.upload(name="a" * 240 + ".pdf").json()["title"]
+        self.assertEqual(long, "a" * 200)
+
+    def test_nothing_is_created_if_storage_fails(self):
+        self.bucket.put_object.side_effect = EndpointConnectionError(endpoint_url="x")
+        with self.assertLogs("boards.views", "ERROR"):
+            response = self.upload()
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(Board.objects.count(), 0)
+
+    def test_the_file_is_removed_if_the_database_fails(self):
+        self.client.raise_request_exception = False
+        with (
+            patch.object(Slide.objects, "bulk_create", side_effect=IntegrityError),
+            self.assertLogs("django.request", "ERROR"),
+        ):
+            response = self.upload()
+        self.assertEqual(response.status_code, 500)
+        self.assertEqual(Board.objects.count(), 0)
+        deleted = self.bucket.delete_object.call_args.kwargs["Key"]
+        self.assertEqual(deleted, self.stored["Key"])
+
+    def test_deleting_a_board_deletes_its_pdf(self):
+        url = f"/api/boards/{self.upload().json()['id']}"
+        self.assertEqual(client_for(self.other_user).delete(url).status_code, 404)
+        self.bucket.delete_object.assert_not_called()
+
+        self.assertEqual(self.client.delete(url).status_code, 204)
+        self.assertEqual(Document.objects.count(), 0)
+        self.assertEqual(Slide.objects.count(), 0)
+        deleted = self.bucket.delete_object.call_args.kwargs["Key"]
+        self.assertEqual(deleted, self.stored["Key"])
+
+    def test_a_board_is_still_deleted_if_storage_fails(self):
+        url = f"/api/boards/{self.upload().json()['id']}"
+        self.bucket.delete_object.side_effect = EndpointConnectionError(endpoint_url="x")
+        with self.assertLogs("boards.storage", "ERROR"):
+            self.assertEqual(self.client.delete(url).status_code, 204)
+        self.assertEqual(Board.objects.count(), 0)

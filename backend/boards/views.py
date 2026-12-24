@@ -1,3 +1,6 @@
+import logging
+from pathlib import PurePath
+
 from django.core.exceptions import RequestDataTooBig
 from django.db import DataError, transaction
 from django.db.models import Q
@@ -10,12 +13,16 @@ from rest_framework.exceptions import (
     PermissionDenied,
     ValidationError,
 )
+from rest_framework.parsers import MultiPartParser
 from rest_framework.permissions import IsAuthenticatedOrReadOnly
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import Board
+from . import pdf, storage
+from .models import Board, Document, Slide
 from .serializers import BoardSerializer, BoardSummarySerializer, SceneSerializer
+
+logger = logging.getLogger(__name__)
 
 
 class SceneConflict(APIException):
@@ -28,6 +35,18 @@ class SceneTooLarge(APIException):
     status_code = status.HTTP_413_REQUEST_ENTITY_TOO_LARGE
     default_detail = "This board is too large to save."
     default_code = "scene_too_large"
+
+
+class PdfTooLarge(APIException):
+    status_code = status.HTTP_413_REQUEST_ENTITY_TOO_LARGE
+    default_detail = f"This PDF is over {pdf.MAX_BYTES // 1024**2} MB."
+    default_code = "pdf_too_large"
+
+
+class StorageUnavailable(APIException):
+    status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    default_detail = "The PDF couldn't be stored. Try again shortly."
+    default_code = "storage_unavailable"
 
 
 def get_board(request, board_id, boards=Board.objects):
@@ -53,6 +72,8 @@ def get_editable_board(request, board_id):
 
 
 class BoardList(APIView):
+    parser_classes = [MultiPartParser]
+
     def get(self, request):
         boards = (
             Board.objects.filter(owner=request.user, is_sample=False)
@@ -60,6 +81,51 @@ class BoardList(APIView):
             .order_by("-updated_at")
         )
         return Response(BoardSummarySerializer(boards, many=True).data)
+
+    def post(self, request):
+        # Django has no limit on file size, so check before it reads the body. The
+        # extra 10 KB is for the form around the file.
+        if int(request.META.get("CONTENT_LENGTH") or 0) > pdf.MAX_BYTES + 10 * 1024:
+            raise PdfTooLarge
+        file = request.FILES.get("file")
+        if file is None:
+            raise ValidationError({"file": ["Choose a PDF."]})
+        if file.size > pdf.MAX_BYTES:
+            raise PdfTooLarge
+        try:
+            slides = pdf.read_slides(file)
+        except pdf.PdfRejected as error:
+            raise ValidationError({"file": [str(error)]}) from error
+
+        # The file goes first: if we stop halfway, an unused file is left over
+        # rather than a board whose PDF is missing.
+        try:
+            storage_key = storage.save_pdf(file)
+        except storage.StorageError as error:
+            logger.exception("Couldn't store a PDF")
+            raise StorageUnavailable from error
+        try:
+            board = self.create_board(request.user, file.name, storage_key, slides)
+        except Exception:
+            storage.delete_pdf(storage_key)
+            raise
+        return Response(BoardSummarySerializer(board).data, status.HTTP_201_CREATED)
+
+    @transaction.atomic
+    def create_board(self, owner, filename, storage_key, slides):
+        title = PurePath(filename).stem.strip()[:200] or "Untitled"
+        board = Board.objects.create(owner=owner, title=title)
+        document = Document.objects.create(
+            board=board,
+            filename=filename,
+            storage_key=storage_key,
+            page_count=len(slides),
+        )
+        Slide.objects.bulk_create(
+            Slide(document=document, number=number, text=text)
+            for number, text in enumerate(slides, start=1)
+        )
+        return board
 
 
 class BoardDetail(APIView):
@@ -79,7 +145,16 @@ class BoardDetail(APIView):
         return Response(BoardSummarySerializer(board).data)
 
     def delete(self, request, board_id):
-        get_editable_board(request, board_id).delete()
+        board = get_editable_board(request, board_id)
+        # None for a board made without a PDF.
+        storage_key = (
+            Document.objects.filter(board=board)
+            .values_list("storage_key", flat=True)
+            .first()
+        )
+        board.delete()
+        if storage_key:
+            storage.delete_pdf(storage_key)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 

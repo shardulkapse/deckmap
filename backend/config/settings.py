@@ -14,11 +14,16 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 env = environ.Env()
 environ.Env.read_env(BASE_DIR / ".env")
 
-# There are no defaults for these three, so a missing value stops the app at
+# There are no defaults for these, so a missing value stops the app at
 # startup instead of letting it run with an unsafe or wrong setting.
 SECRET_KEY = env("SECRET_KEY")
 DATABASES = {"default": env.db("DATABASE_URL")}
 CLERK_JWKS_URL = env("CLERK_JWKS_URL")
+AWS_ENDPOINT_URL_S3 = env("AWS_ENDPOINT_URL_S3")
+AWS_ACCESS_KEY_ID = env("AWS_ACCESS_KEY_ID")
+AWS_SECRET_ACCESS_KEY = env("AWS_SECRET_ACCESS_KEY")
+AWS_REGION = env("AWS_REGION")
+STORAGE_BUCKET = env("STORAGE_BUCKET")
 
 # Off unless switched on: debug pages expose settings and source code.
 DEBUG = env.bool("DEBUG", default=False)
@@ -65,7 +70,8 @@ REST_FRAMEWORK = {
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
 }
 
-# 2 MB, mainly for autosaved canvases. Uploaded files don't count towards it.
+# 2 MB, mainly for autosaved canvases. Uploaded files don't count towards it:
+# boards/pdf.py has their limit.
 DATA_UPLOAD_MAX_MEMORY_SIZE = 2 * 1024 * 1024
 
 LANGUAGE_CODE = "en-gb"

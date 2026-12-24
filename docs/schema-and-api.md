@@ -88,13 +88,20 @@ Django checks these before saving:
 ## File storage
 PDFs go in Neon Object Storage, in a private bucket, through its S3 API.
 - Free plan: 5 GB of storage, plus 5 GB of monthly transfer shared with Postgres (checked December 2026).
-- Upload: store the file first, then create the rows. A failure leaves an unused file rather than a row pointing to nothing.
-- Delete: remove the rows first, then the file.
+- Upload: check the file, store it, then create the board, document and slides in one transaction. If the rows fail, Django tries to delete the file. A crash in between leaves an unused file rather than a row pointing to nothing.
+- Delete: remove the rows first, then the file. If the file can't be deleted, the error is logged and the board is still gone.
+- Keys are `pdfs/<random uuid>.pdf`. The user's filename is only stored in the table.
+
+### What can be uploaded
+Checked in `backend/boards/pdf.py`. A rejected file returns 400 with the reason, or 413 if it is too large.
+- Up to 10 MB, because each download uses the shared monthly transfer. Django has no file size limit of its own, so the view checks `Content-Length` before the body is read.
+- 1 to 30 pages, and not password-protected.
+- At least half of the pages have text. This rejects scans but allows a few slides that are only pictures.
 
 ## Processing
 Runs inside a normal request while the browser polls for status.
 1. One atomic UPDATE claims the document, sets it to processing, sets `started_at` and increments `attempt`.
-2. Extract slide text and call Gemini with no database transaction open.
+2. Call Gemini with no database transaction open. The slide text was already saved at upload, because it is needed there to reject scans.
 3. Validate the result, then save the whole map in one transaction, only if `attempt` still matches.
 
 - A claim older than a few minutes can be retried.
@@ -119,7 +126,7 @@ The browser sends Clerk's session token as `Authorization: Bearer <token>`. Djan
 | Endpoint | Purpose |
 |---|---|
 | `GET /api/boards` | List boards, without scenes |
-| `POST /api/boards` | Upload a PDF and create the board and document |
+| `POST /api/boards` | Upload a PDF as `file` in a multipart form; creates the board, document and slides |
 | `GET /api/boards/{id}` | Open a board |
 | `PATCH /api/boards/{id}` | Rename |
 | `DELETE /api/boards/{id}` | Delete the board, its document and its PDF |
@@ -143,5 +150,4 @@ The browser sends Clerk's session token as `Authorization: Bearer <token>`. Djan
 ## Still open (step 3)
 - Which Gemini model to use
 - Daily AI limits: per user, and possibly one across all users
-- Upload size limit
 - Final list of link labels
