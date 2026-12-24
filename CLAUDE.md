@@ -47,7 +47,7 @@ Out of scope: live collaboration, PowerPoint upload, scanned PDFs, embeddings or
 - Character: studious, exact, a little warm, like paper and margin notes. Keep the chrome quiet and let the map be the rich part.
 - Anything that came from the PDF carries a small "Slide 7" tag.
 - Lucide icons use a 1.5 stroke. Name the properties a transition animates instead of `transition-all`.
-- The home page gets a product preview in step 4, built from the real map cards.
+- The home page preview is built from the real map cards, with invented content. Never put a user's document in it.
 
 ## Commands
 
@@ -70,7 +70,7 @@ Run the backend and frontend tests, the lint and the build before calling a chan
 1. Done: schema and API design
 2. Done: Clerk sign-in with token checks in Django, and a canvas that saves and reopens
 3. Done: PDF upload, map generation and validation
-4. Map view, card details, source slides and weak spots
+4. Done: map view, card details, source slides and weak spots
 5. Dragging cards into notes
 6. Notes to diagram, and image export
 7. Tests, deployment, sample board and README
@@ -79,8 +79,8 @@ Run the backend and frontend tests, the lint and the build before calling a chan
 
 - Done: `GET /api/boards/{id}/map` and `GET /api/boards/{id}/pdf-url`, with ownership and sample tests.
 - Done: split screen, and the map laid out with dagre in the browser (`frontend/src/lib/map-layout.ts`, `frontend/src/app/boards/[id]/map-view.tsx`). No positions are stored. `frontend/src/components/map-card.tsx` is the card itself, for the home page to reuse.
-- Card details, source slides (pdf.js) and weak spots
-- Home page preview
+- Done: card details, source slides with pdf.js and weak spots (`card-details.tsx` and `slide.tsx` in `frontend/src/app/boards/[id]/`, and `frontend/src/lib/weak-spots.ts`).
+- Done: home page preview (`frontend/src/components/map-preview.tsx`).
 
 ### Step 3 in detail
 

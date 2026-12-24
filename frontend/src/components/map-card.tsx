@@ -1,9 +1,10 @@
 import { cn } from "cn";
+import { TriangleAlert } from "lucide-react";
 
 /** The tag on anything that came from the PDF. */
 export function SlideTag({ slide }: { slide: number }) {
   return (
-    <span className="w-fit rounded-sm bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+    <span className="w-fit rounded-sm bg-muted px-1.5 py-0.5 text-xs text-muted-foreground in-aria-pressed:bg-secondary in-aria-pressed:text-secondary-foreground">
       Slide {slide}
     </span>
   );
@@ -13,11 +14,14 @@ export function SlideTag({ slide }: { slide: number }) {
 export function MapCard({
   title,
   slide,
+  weak = false,
   selected = false,
   className,
 }: {
   title: string;
   slide: number;
+  /** Marks a card with a weak spot. */
+  weak?: boolean;
   selected?: boolean;
   className?: string;
 }) {
@@ -30,7 +34,10 @@ export function MapCard({
       )}
     >
       <p className="line-clamp-3 text-sm leading-snug font-medium">{title}</p>
-      <SlideTag slide={slide} />
+      <div className="flex items-center justify-between">
+        <SlideTag slide={slide} />
+        {weak && <TriangleAlert strokeWidth={1.5} className="size-4 text-warning" />}
+      </div>
     </div>
   );
 }

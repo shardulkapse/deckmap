@@ -135,6 +135,16 @@ A failed document can be retried. `error_code` is one of:
 - **It opens at a size that can be read**, even if some cards are out of view. A button shows the whole map. Selecting a card fades everything it isn't linked to.
 - **Notes and map are side by side from 1280px, and tabs below that.** The notes keep at least 730px, because Excalidraw switches to its phone layout under that. Both panes stay in place when hidden, so switching tabs resets neither.
 
+The home page preview (`frontend/src/components/map-preview.tsx`) uses the same cards and layout with invented content. It is drawn on the server, so visitors don't download React Flow or dagre.
+
+### Card details, slides and weak spots
+Selecting a card opens `card-details.tsx` over the map, never over the notes. On a phone it fills the Map tab.
+- **The PDF is downloaded once per visit to a board**, when the first card is opened, and kept in memory (`slide.tsx`). Every download counts towards Neon's 5 GB monthly transfer. A failed download asks for a new link, because the old one may have expired.
+- **Limit:** JPEG 2000 and JBIG2 images, and Asian fonts that aren't embedded, may be missing from a slide. Showing them means serving the extra files that come with `pdfjs-dist`.
+- **A figure's slide tag switches the slide shown**, because a figure can come from another slide than its card.
+- **Weak spots are amber:** an icon on the card, and the explanation in its details. A button fades every other card. A mismatch is listed on both cards its figures belong to (`frontend/src/lib/weak-spots.ts`), with the two values side by side.
+- **An unconfirmed figure is not a weak spot.** The slide may say "Forty" where the AI wrote "40", so the details only say, in grey, that it wasn't found word for word.
+
 ### Calling Gemini
 `request_map` in `backend/boards/gemini.py`. Facts checked in December 2026.
 - **Model:** `gemini-helium`. It is stable and free, and Google recommends it over the other free models. It was released on 18 December 2026.

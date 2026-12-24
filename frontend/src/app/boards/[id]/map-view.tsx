@@ -12,16 +12,23 @@ import {
   Panel,
   Position,
   ReactFlow,
+  type ReactFlowInstance,
   useReactFlow,
 } from "@xyflow/react";
 import "@xyflow/react/dist/base.css";
-import { Maximize, ZoomIn, ZoomOut } from "lucide-react";
-import { useMemo, useState } from "react";
+import { Maximize, TriangleAlert, ZoomIn, ZoomOut } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { MapCard } from "@/components/map-card";
 import { Button } from "@/components/ui/button";
 import { type BoardMap, CARD, curve, layoutMap } from "@/lib/map-layout";
+import { weakSpotsByCard } from "@/lib/weak-spots";
+import { CardDetails } from "./card-details";
+import { usePdf } from "./slide";
 
-type CardNode = Node<{ title: string; slide: number; faded: boolean }, "card">;
+type CardNode = Node<
+  { title: string; slide: number; weak: boolean; faded: boolean },
+  "card"
+>;
 type LinkEdge = Edge<
   { path: string; text: string; x: number; y: number; faded: boolean; strong: boolean },
   "link"
@@ -32,17 +39,47 @@ const nodeTypes = { card: CardOnMap };
 const edgeTypes = { link: LinkOnMap };
 
 /** The cards and arrows. Load this with `ssr: false`, to keep it out of other pages. */
-export default function MapView({ map }: { map: BoardMap }) {
+export default function MapView({ boardId, map }: { boardId: string; map: BoardMap }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [showWeak, setShowWeak] = useState(false);
   const placed = useMemo(() => layoutMap(map), [map]);
+  const weakSpots = useMemo(() => weakSpotsByCard(map), [map]);
+  const openPdf = usePdf(boardId);
+  const flowRef = useRef<ReactFlowInstance<CardNode, LinkEdge>>(null);
+  const paneRef = useRef<HTMLDivElement>(null);
+  const detailsRef = useRef<HTMLElement>(null);
+  const selected = placed.cards.find(({ card }) => `${card.id}` === selectedId);
+
+  // Moves the map if the card is cut off, or would be covered by its details.
+  useEffect(() => {
+    if (!selected || !flowRef.current || !paneRef.current || !detailsRef.current) return;
+    const free =
+      detailsRef.current.getBoundingClientRect().left -
+      paneRef.current.getBoundingClientRect().left;
+    const { x, y, zoom } = flowRef.current.getViewport();
+    if (free <= 0) return; // On a phone the details take the whole pane.
+    const left = x + selected.x * zoom;
+    // The left edge wins if there isn't room for both.
+    const wanted = Math.max(16, Math.min(left, free - 16 - CARD.width * zoom));
+    if (wanted !== left) void flowRef.current.setViewport({ x: x + wanted - left, y, zoom });
+  }, [selected]);
+
+  function close() {
+    paneRef.current?.querySelector<HTMLElement>(`.react-flow__node[data-id="${selectedId}"]`)?.focus();
+    setSelectedId(null);
+  }
 
   const { nodes, edges } = useMemo(() => {
     const near = new Set([selectedId]);
+    const outgoing = new Map<string, string[]>(); // For screen readers.
+    const titles = new Map(placed.cards.map(({ card }) => [card.id, card.title]));
     const edges = placed.links.map(({ link, points, label }): LinkEdge => {
       const source = `${link.from_card}`;
       const target = `${link.to_card}`;
       const strong = source === selectedId || target === selectedId;
       if (strong) near.add(source).add(target);
+      const sentence = `${link.label} “${titles.get(link.to_card)}”`;
+      outgoing.set(source, [...(outgoing.get(source) ?? []), sentence]);
       return {
         id: `${link.id}`,
         type: "link",
@@ -59,12 +96,13 @@ export default function MapView({ map }: { map: BoardMap }) {
           text: link.label,
           ...label,
           strong,
-          faded: selectedId !== null && !strong,
+          faded: selectedId === null ? showWeak : !strong,
         },
       };
     });
     const nodes = placed.cards.map(({ card, x, y }): CardNode => {
       const id = `${card.id}`;
+      const weak = weakSpots.has(card.id);
       return {
         id,
         type: "card",
@@ -72,52 +110,89 @@ export default function MapView({ map }: { map: BoardMap }) {
         ...CARD,
         selected: id === selectedId,
         ariaRole: "button",
-        ariaLabel: `${card.title}. Slide ${card.slide}`,
+        ariaLabel: [
+          card.title,
+          `Slide ${card.slide}`,
+          ...(weak ? ["Has a weak spot"] : []),
+          ...(outgoing.get(id) ?? []),
+        ].join(". "),
         // React Flow would have it read out as a "node" rather than a button.
         domAttributes: { "aria-pressed": id === selectedId, "aria-roledescription": undefined },
         data: {
           title: card.title,
           slide: card.slide,
-          faded: selectedId !== null && !near.has(id),
+          weak,
+          faded: selectedId === null ? showWeak && !weak : !near.has(id),
         },
       };
     });
     return { nodes, edges };
-  }, [placed, selectedId]);
+  }, [placed, weakSpots, selectedId, showWeak]);
 
   return (
-    <ReactFlow
-      nodes={nodes}
-      edges={edges}
-      nodeTypes={nodeTypes}
-      edgeTypes={edgeTypes}
-      // Covers the mouse, touch and the keyboard. A click on the background deselects.
-      onNodesChange={(changes) => {
-        for (const change of changes) {
-          if (change.type !== "select") continue;
-          setSelectedId((id) => (change.selected ? change.id : id === change.id ? null : id));
-        }
-      }}
-      fitView
-      // Starts at a size that can be read, even if some cards are out of view.
-      fitViewOptions={{ minZoom: 0.8, maxZoom: 1, padding: 0.05 }}
-      minZoom={0.2}
-      maxZoom={1.5}
-      panOnScroll // As on the notes: scrolling moves, and Ctrl or a pinch zooms.
-      nodesDraggable={false} // There is nowhere to save a new position.
-      nodesConnectable={false}
-      edgesFocusable={false}
-      elevateEdgesOnSelect={false} // Raised arrows would cover their labels.
-      deleteKeyCode={null}
-      selectionKeyCode={null}
-      multiSelectionKeyCode={null}
-      ariaLabelConfig={{
-        "node.a11yDescription.default": "Press Enter to select this card, and Escape to deselect.",
-      }}
-      className="[--xy-background-color:var(--background)] [--xy-edge-stroke:var(--muted-foreground)]"
-    >
-      <Zoom />
-    </ReactFlow>
+    <div ref={paneRef} className="relative size-full overflow-hidden">
+      <ReactFlow
+        nodes={nodes}
+        edges={edges}
+        nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
+        onInit={(flow) => {
+          flowRef.current = flow;
+        }}
+        // Covers the mouse, touch and the keyboard. A click on the background deselects.
+        onNodesChange={(changes) => {
+          for (const change of changes) {
+            if (change.type !== "select") continue;
+            setSelectedId((id) => (change.selected ? change.id : id === change.id ? null : id));
+          }
+        }}
+        fitView
+        // Starts at a size that can be read, even if some cards are out of view.
+        fitViewOptions={{ minZoom: 0.8, maxZoom: 1, padding: 0.05 }}
+        minZoom={0.2}
+        maxZoom={1.5}
+        panOnScroll // As on the notes: scrolling moves, and Ctrl or a pinch zooms.
+        nodesDraggable={false} // There is nowhere to save a new position.
+        nodesConnectable={false}
+        edgesFocusable={false}
+        elevateEdgesOnSelect={false} // Raised arrows would cover their labels.
+        deleteKeyCode={null}
+        selectionKeyCode={null}
+        multiSelectionKeyCode={null}
+        ariaLabelConfig={{
+          "node.a11yDescription.default": "Press Enter to select this card, and Escape to deselect.",
+        }}
+        className="[--xy-background-color:var(--background)] [--xy-edge-stroke:var(--muted-foreground)]"
+      >
+        {map.weak_spots.length > 0 && (
+          <Panel position="top-left">
+            <Button
+              variant="outline"
+              aria-pressed={showWeak}
+              className="bg-card aria-pressed:border-warning"
+              onClick={() => {
+                setShowWeak(!showWeak);
+                setSelectedId(null);
+              }}
+            >
+              <TriangleAlert strokeWidth={1.5} className="text-warning" />
+              {map.weak_spots.length} {map.weak_spots.length === 1 ? "weak spot" : "weak spots"}
+            </Button>
+          </Panel>
+        )}
+        <Zoom />
+      </ReactFlow>
+      {selected && (
+        <CardDetails
+          key={selectedId}
+          ref={detailsRef}
+          card={selected.card}
+          weakSpots={weakSpots.get(selected.card.id) ?? []}
+          openPdf={openPdf}
+          onClose={close}
+        />
+      )}
+    </div>
   );
 }
 
@@ -128,6 +203,7 @@ function CardOnMap({ data, selected }: NodeProps<CardNode>) {
       <MapCard
         title={data.title}
         slide={data.slide}
+        weak={data.weak}
         selected={selected}
         className={`transition-opacity in-focus-visible:ring-3 in-focus-visible:ring-ring/50 ${
           data.faded ? "opacity-40" : ""

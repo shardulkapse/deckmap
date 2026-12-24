@@ -37,7 +37,13 @@ export const CARD = { width: 208, height: 112 };
  * Places the cards in columns from left to right, following the arrows. The same map
  * always gives the same layout, so no positions are stored.
  */
-export function layoutMap({ cards, links }: Pick<BoardMap, "cards" | "links">) {
+export function layoutMap<Card extends { id: number }>({
+  cards,
+  links,
+}: {
+  cards: Card[];
+  links: MapLink[];
+}) {
   // A multigraph, because two cards can be linked in more than one way.
   const graph = new Graph({ multigraph: true });
   graph.setGraph({ rankdir: "LR", nodesep: 24, edgesep: 24, ranksep: 32 });

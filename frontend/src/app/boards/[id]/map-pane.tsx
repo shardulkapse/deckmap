@@ -48,7 +48,7 @@ function ReadyMap({ boardId }: { boardId: string }) {
   }, [boardId, getToken, loads]);
 
   if (!loaded) return <LoadingMap />;
-  if ("map" in loaded) return <MapView map={loaded.map} />;
+  if ("map" in loaded) return <MapView boardId={boardId} map={loaded.map} />;
   return (
     <div
       role="alert"
