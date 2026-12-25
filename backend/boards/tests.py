@@ -99,6 +99,7 @@ class BoardApiTests(TestCase):
             "map": lambda: client.get(f"{url}/map"),
             "pdf-url": lambda: client.get(f"{url}/pdf-url"),
             "process": lambda: client.post(f"{url}/process"),
+            "diagram": lambda: client.post(f"{url}/diagram", {}, format="json"),
             "delete": lambda: client.delete(url),
         }
 

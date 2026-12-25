@@ -16,8 +16,9 @@ import {
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { errorMessage } from "@/lib/api";
+import { api, errorMessage } from "@/lib/api";
 import type { Autosave, SaveStatus } from "@/lib/autosave";
+import type { Diagram } from "@/lib/diagram";
 import type { Note, Source } from "@/lib/note";
 import { RenameDialog } from "../rename-dialog";
 import { MapPane } from "./map-pane";
@@ -194,6 +195,16 @@ function OpenBoard({ sessionKey, boardId }: { sessionKey: string; boardId: strin
               addNoteRef.current = addNote;
             }}
             onOpenSource={openSource}
+            requestDiagram={
+              session.autosave
+                ? (body, signal) =>
+                    api<Diagram>(getToken, `/boards/${boardId}/diagram`, {
+                      method: "POST",
+                      body,
+                      signal,
+                    })
+                : undefined
+            }
           />
         }
         onDropNote={(at) => {

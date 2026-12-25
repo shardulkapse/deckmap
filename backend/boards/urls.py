@@ -2,6 +2,7 @@ from django.urls import path
 
 from .views import (
     BoardDetail,
+    BoardDiagram,
     BoardDocument,
     BoardList,
     BoardMap,
@@ -18,4 +19,5 @@ urlpatterns = [
     path("boards/<uuid:board_id>/process", BoardProcess.as_view()),
     path("boards/<uuid:board_id>/map", BoardMap.as_view()),
     path("boards/<uuid:board_id>/pdf-url", BoardPdfUrl.as_view()),
+    path("boards/<uuid:board_id>/diagram", BoardDiagram.as_view()),
 ]

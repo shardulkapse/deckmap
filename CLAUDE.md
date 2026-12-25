@@ -72,8 +72,14 @@ Run the backend and frontend tests, the lint and the build before calling a chan
 3. Done: PDF upload, map generation and validation
 4. Done: map view, card details, source slides and weak spots
 5. Done: dragging cards into notes
-6. Notes to diagram, and image export
+6. Done: notes to diagram, and image export
 7. Tests, deployment, sample board and README
+
+### Step 6 in detail
+
+- Done: diagram backend. `POST /api/boards/{id}/diagram` checks the notes and the daily limits, calls Gemini and validates the answer (`backend/boards/diagram_output.py`, `make_diagram` in `backend/boards/processing.py`). Tried twice with the real Gemini, on 6 notes.
+- Done: "Make diagram" on the canvas, with layout and slide links (`frontend/src/lib/diagram.ts`, `frontend/src/app/boards/[id]/make-diagram.tsx`). Checked in light, dark and at phone width.
+- Done: image export, with Excalidraw's own "Export image" in the canvas menu. No code of ours.
 
 ### Step 5 in detail
 

@@ -12,6 +12,7 @@ import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { useTheme } from "next-themes";
 import { useLayoutEffect, useRef } from "react";
 import { freeSpot, noteBox, noteSource, type Source } from "@/lib/note";
+import { type RequestDiagram, useDiagram } from "./make-diagram";
 import type { Scene } from "./scene";
 import type { AddNote } from "./to-notes";
 
@@ -23,6 +24,7 @@ export default function Canvas({
   onChange,
   onReady,
   onOpenSource,
+  requestDiagram,
 }: {
   title: string;
   scene: Scene;
@@ -31,9 +33,12 @@ export default function Canvas({
   onReady: (addNote: AddNote) => void;
   /** Returns what to tell the user if the source can't be opened. */
   onOpenSource: (source: Source) => string | null;
+  /** There is none on a read-only board. */
+  requestDiagram?: RequestDiagram;
 }) {
   const { resolvedTheme } = useTheme();
   const apiRef = useRef<ExcalidrawImperativeAPI>(null);
+  const diagram = useDiagram(apiRef, requestDiagram);
 
   // The browser's Back button leaves without ending a note that is being typed.
   // Excalidraw would then end it after shutting down, and throw an error. A
@@ -50,7 +55,11 @@ export default function Canvas({
       // The name of exported images, without characters that Windows refuses.
       name={title.replace(/[\\/:*?"<>|]/g, "-")}
       initialData={{ ...scene, scrollToContent: true }}
-      onChange={(elements, appState) => onChange({ elements, appState })}
+      onChange={(elements, appState) => {
+        onChange({ elements, appState });
+        diagram.follow(elements, appState.selectedElementIds);
+      }}
+      renderTopRightUI={() => diagram.button ?? null}
       excalidrawAPI={(api) => {
         apiRef.current = api;
         onReady((note, at) => void addNote(api, note, at));

@@ -22,28 +22,33 @@ export const figureNote = (card: MapCard, { value, label, slide }: Figure): Note
   slide,
 });
 
-const slideLink = (slide: number) => `Slide ${slide}`;
+export const slideLink = (slide: number) => `Slide ${slide}`;
+
+export const BOX_WIDTH = 240;
 
 /** A box for Excalidraw's `convertToExcalidrawElements`. It grows to fit its text. */
-export function noteBox({ text, card, slide }: Note) {
-  const tag = slideLink(slide);
-  const customData = { card, slide };
-  return {
+export const textBox = (text: string) =>
+  ({
     type: "rectangle",
     x: 0,
     y: 0,
-    width: 240,
+    width: BOX_WIDTH,
     roundness: { type: 3 }, // What Excalidraw gives a rounded rectangle.
+    label: { text, fontSize: 16, textAlign: "left" },
+  }) as const;
+
+/** A box that is linked to its source. */
+export function noteBox({ text, card, slide }: Note) {
+  const tag = slideLink(slide);
+  const customData = { card, slide };
+  const box = textBox(`${text}\n${tag}`);
+  return {
+    ...box,
     // Excalidraw shows the link as it is written, and customData is what it stands for.
     link: tag,
     customData,
-    label: {
-      text: `${text}\n${tag}`,
-      fontSize: 16,
-      textAlign: "left",
-      customData, // The text can be taken out of its box.
-    },
-  } as const;
+    label: { ...box.label, customData }, // The text can be taken out of its box.
+  };
 }
 
 /** What a link in the notes stands for, or null if it is an ordinary link. */

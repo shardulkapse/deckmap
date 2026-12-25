@@ -28,6 +28,32 @@ class SceneSerializer(serializers.Serializer):
         return scene
 
 
+class NoteSerializer(serializers.Serializer):
+    id = serializers.CharField(max_length=20)
+    text = serializers.CharField(max_length=1000)
+
+
+class ArrowSerializer(serializers.Serializer):
+    from_note = serializers.CharField(max_length=20)
+    to_note = serializers.CharField(max_length=20)
+    label = serializers.CharField(max_length=200, allow_blank=True)
+
+
+class DiagramRequestSerializer(serializers.Serializer):
+    """The selected notes, and the arrows between them. The IDs only last one request."""
+
+    notes = NoteSerializer(many=True, min_length=2, max_length=30)
+    arrows = ArrowSerializer(many=True, max_length=60)
+
+    def validate(self, data):
+        ids = {note["id"] for note in data["notes"]}
+        if len(ids) < len(data["notes"]):
+            raise serializers.ValidationError({"notes": ["Two notes have the same ID."]})
+        if any({arrow["from_note"], arrow["to_note"]} - ids for arrow in data["arrows"]):
+            raise serializers.ValidationError({"arrows": ["An arrow's note is missing."]})
+        return data
+
+
 class FigureSerializer(serializers.ModelSerializer):
     slide = serializers.IntegerField(source="slide.number")
 

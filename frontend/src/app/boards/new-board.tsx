@@ -147,7 +147,7 @@ function uploadError(error: unknown) {
     // Django's reasons: {"file": ["…"]} for a bad PDF, {"detail": "…"} for the rest.
     const body = error.body as { file?: string[]; detail?: string } | null;
     if (error.status === 400 && body?.file) return body.file[0];
-    if ((error.status === 413 || error.status === 503) && body?.detail) return body.detail;
+    if (error.status === 413 && body?.detail) return body.detail;
   }
   return errorMessage(error);
 }

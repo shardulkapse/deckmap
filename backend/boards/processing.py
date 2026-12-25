@@ -1,4 +1,6 @@
-"""Turns an uploaded document into a map. Safe to retry at any point."""
+"""Turns an uploaded document into a map, and notes into a diagram.
+
+Making a map is safe to retry at any point. A diagram isn't saved here at all."""
 
 import logging
 from datetime import timedelta
@@ -8,6 +10,7 @@ from django.db.models import F, Q
 from django.utils import timezone
 
 from . import gemini, storage
+from .diagram_output import validate_diagram
 from .map_output import MapRejected, validate_map
 from .models import AiCall, Card, CardLink, Document, Figure, WeakSpot
 
@@ -17,6 +20,9 @@ DAILY_CALLS_PER_USER = 5
 # Google's free quota is shared by the whole project, and it doesn't publish the number.
 # Keep this under the "requests per day" shown for the model in AI Studio.
 DAILY_CALLS = 15
+# Part of the limits above, not on top of them, so diagrams always leave some for maps.
+DAILY_DIAGRAMS_PER_USER = 3
+DAILY_DIAGRAMS = 10
 # Longer than a healthy attempt takes: the download, gemini.TIMEOUT_SECONDS and the save.
 STALE_AFTER = timedelta(minutes=5)
 # Any number works, as long as nothing else in this database locks the same one.
@@ -59,6 +65,12 @@ def process(document, user):
         raise
 
 
+def make_diagram(user, notes, arrows):
+    """Returns the checked diagram. Raises LimitReached, GeminiError or DiagramRejected."""
+    reserve_call(user, AiCall.Kind.DIAGRAM)  # Committed before the slow call starts.
+    return validate_diagram(gemini.request_diagram(notes, arrows), notes, arrows)
+
+
 def current_state(document):
     """The status and error code to show. Reports a claim that was abandoned, such as by a
     restart, as failed. The row is left alone: the next claim will take it over."""
@@ -74,11 +86,6 @@ def current_state(document):
 def claim(document, user):
     """Reserves the document and one AI call. Returns the attempt number and the call,
     or None if there is nothing to do."""
-    # Held until this short transaction ends. Without it, two requests could both count
-    # 4 calls and both make a 5th.
-    with connection.cursor() as cursor:
-        cursor.execute("SELECT pg_advisory_xact_lock(%s)", [AI_CALLS_LOCK])
-
     now = timezone.now()
     # The check and the write are one statement, so only one request can claim it.
     claimed = Document.objects.filter(
@@ -94,18 +101,35 @@ def claim(document, user):
     if not claimed:
         return None
 
-    # The last 24 hours rather than a calendar day: if no such window goes over, neither
-    # can Google's day, which starts at midnight Pacific. Raising undoes the claim.
-    recent = AiCall.objects.filter(created_at__gt=now - timedelta(days=1))
-    if recent.filter(user=user).count() >= DAILY_CALLS_PER_USER:
-        raise LimitReached("You've used today's AI requests. Try again tomorrow.")
-    if recent.count() >= DAILY_CALLS:
-        raise LimitReached("Deckmap has used today's AI requests. Try again tomorrow.")
-    call = AiCall.objects.create(user=user, kind=AiCall.Kind.MAP)
+    call = reserve_call(user, AiCall.Kind.MAP)  # Raising undoes the claim.
 
     # Still our number: nobody else can change the row until this transaction ends.
     attempt = Document.objects.values_list("attempt", flat=True).get(id=document.id)
     return attempt, call
+
+
+@transaction.atomic
+def reserve_call(user, kind):
+    """Counts one AI call against the daily limits, or raises LimitReached."""
+    # Held until the transaction ends. Without it, two requests could both count 4 calls
+    # and both make a 5th.
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_advisory_xact_lock(%s)", [AI_CALLS_LOCK])
+
+    # The last 24 hours rather than a calendar day: if no such window goes over, neither
+    # can Google's day, which starts at midnight Pacific.
+    recent = AiCall.objects.filter(created_at__gt=timezone.now() - timedelta(days=1))
+    if recent.filter(user=user).count() >= DAILY_CALLS_PER_USER:
+        raise LimitReached("You've used today's AI requests. Try again tomorrow.")
+    if recent.count() >= DAILY_CALLS:
+        raise LimitReached("Deckmap has used today's AI requests. Try again tomorrow.")
+    if kind == AiCall.Kind.DIAGRAM:
+        diagrams = recent.filter(kind=kind)
+        if diagrams.filter(user=user).count() >= DAILY_DIAGRAMS_PER_USER:
+            raise LimitReached("You've used today's diagrams. Try again tomorrow.")
+        if diagrams.count() >= DAILY_DIAGRAMS:
+            raise LimitReached("Deckmap has used today's diagrams. Try again tomorrow.")
+    return AiCall.objects.create(user=user, kind=kind)
 
 
 @transaction.atomic

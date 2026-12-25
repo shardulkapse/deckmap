@@ -70,9 +70,9 @@ class ProcessingTestData:
         document = document or self.document
         return client_for(user or self.user).post(f"/api/boards/{document.board_id}/process")
 
-    def use_calls(self, user, count, **age):
+    def use_calls(self, user, count, kind="map", **age):
         for _ in range(count):
-            call = AiCall.objects.create(user=user, kind="map")
+            call = AiCall.objects.create(user=user, kind=kind)
             AiCall.objects.filter(id=call.id).update(created_at=timezone.now() - timedelta(**age))
 
     def assert_no_map(self):

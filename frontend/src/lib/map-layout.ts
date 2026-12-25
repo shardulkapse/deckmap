@@ -35,19 +35,27 @@ export const CARD = { width: 208, height: 112 };
 
 /**
  * Places the cards in columns from left to right, following the arrows. The same map
- * always gives the same layout, so no positions are stored.
+ * always gives the same layout, so no positions are stored. Cards can differ in height
+ * but not in width.
  */
-export function layoutMap<Card extends { id: number }>({
-  cards,
-  links,
-}: {
-  cards: Card[];
-  links: MapLink[];
-}) {
+export function layoutMap<Card extends { id: number }>(
+  { cards, links }: { cards: Card[]; links: MapLink[] },
+  {
+    width,
+    height,
+    ranksep,
+  }: { width: number; height: (card: Card) => number; ranksep: number } = {
+    width: CARD.width,
+    height: () => CARD.height,
+    ranksep: 32,
+  },
+) {
   // A multigraph, because two cards can be linked in more than one way.
   const graph = new Graph({ multigraph: true });
-  graph.setGraph({ rankdir: "LR", nodesep: 24, edgesep: 24, ranksep: 32 });
-  for (const card of cards) graph.setNode(`${card.id}`, { ...CARD });
+  graph.setGraph({ rankdir: "LR", nodesep: 24, edgesep: 24, ranksep });
+  for (const card of cards) {
+    graph.setNode(`${card.id}`, { width, height: height(card) });
+  }
   for (const link of links) {
     // Leaves room for the label. An estimate is enough, as there are only six of them.
     const label = { width: link.label.length * 6.5 + 12, height: 20, labelpos: "c" };
@@ -60,15 +68,15 @@ export function layoutMap<Card extends { id: number }>({
   return {
     cards: cards.map((card) => ({
       card,
-      x: centre(card.id).x - CARD.width / 2,
-      y: centre(card.id).y - CARD.height / 2,
+      x: centre(card.id).x - width / 2,
+      y: centre(card.id).y - height(card) / 2,
     })),
     links: links.map((link) => {
       const edge = graph.edge(`${link.from_card}`, `${link.to_card}`, `${link.id}`);
       const from = centre(link.from_card);
       const to = centre(link.to_card);
       // Half a card, in the direction of the arrow. Those that close a loop go left.
-      const half = (Math.sign(to.x - from.x) * CARD.width) / 2;
+      const half = (Math.sign(to.x - from.x) * width) / 2;
       return {
         link,
         label: { x: edge.x, y: edge.y } as Point,

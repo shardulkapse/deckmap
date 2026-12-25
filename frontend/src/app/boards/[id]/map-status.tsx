@@ -3,7 +3,7 @@
 import { useAuth } from "@clerk/nextjs";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { api, ApiError, errorMessage } from "@/lib/api";
+import { api, errorMessage } from "@/lib/api";
 import { type DocumentState, followMap, type MapProgress } from "@/lib/map-progress";
 
 /** Follows the board's map, starting it if needed. Turn `enabled` on once the board is open. */
@@ -66,15 +66,7 @@ function problemText(progress: MapProgress) {
   if (progress.status === "failed") {
     return errorText[progress.errorCode] ?? "Something went wrong while making the map.";
   }
-  if (progress.status === "not-started") {
-    const { error } = progress;
-    if (error instanceof ApiError && error.status === 429) {
-      // Django says whose daily limit it was.
-      const body = error.body as { detail?: string } | null;
-      if (body?.detail) return body.detail;
-    }
-    return errorMessage(error);
-  }
+  if (progress.status === "not-started") return errorMessage(progress.error);
   return null;
 }
 

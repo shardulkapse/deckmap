@@ -157,20 +157,22 @@ Selecting a card opens `card-details.tsx` over the map, never over the notes. On
 - A read-only board has no dragging and no "Add to notes", but its links work.
 
 ### Calling Gemini
-`request_map` in `backend/boards/gemini.py`. Facts checked in December 2026.
+`request_map` and `request_diagram` in `backend/boards/gemini.py`. Facts checked in December 2026.
 - **Model:** `gemini-helium`. It is stable and free, and Google recommends it over the other free models. It was released on 18 December 2026.
 - **API:** the Interactions API, v1. Google calls `generateContent` legacy. `store` is false, so Google doesn't keep the request for later retrieval.
 - **Client:** plain HTTP with `urllib3`, which `boto3` already installs. Google's SDK retries on its own, which would use quota we haven't counted.
 - **PDF:** sent inline, as page images and embedded text. This model reads only the images by default, and the text helps it copy figures exactly.
+- **Diagrams:** the thinking level is low, because the default (high) is slower than a few notes need. The timeout is 60 seconds.
 - On the free tier, Google may use the content to improve its products, and people may read it.
 
 ### Daily limits
 - 5 calls per user and 15 across all users, in any 24 hours. Google's quota is shared by the whole project, so a limit per user isn't enough.
+- Diagrams can use at most 3 of the 5 and 10 of the 15, so they always leave some for new maps.
 - 15 is a guess, because Google only shows the real quota in AI Studio. Keep it below that number.
 - 24 hours, not a calendar day: if no such window goes over the limit, neither can Google's day, which starts at midnight Pacific.
 - Every request sent to Gemini counts, even if it fails. If the PDF can't be loaded, nothing was sent, so the row is removed.
 - A Postgres advisory lock makes requests take turns to count and insert. Otherwise two could both take the last call.
-- Over the limit, the API returns 429 and the claim is undone.
+- Over the limit, the API returns 429, and a map's claim is undone.
 
 ### Checking the AI's answer
 `validate_map` in `backend/boards/map_output.py` takes the answer and the slide text, and uses no network or database. The answer is four flat lists (cards, links, figures, weak spots) joined by the AI's own temporary IDs.
@@ -181,6 +183,26 @@ Selecting a card opens `card-details.tsx` over the map, never over the notes. On
 - A figure mismatch needs two confirmed figures on different slides with unequal values. "1,200" equals "1200", and "4.20" equals "4.2". "£4.2m" and "£4.2 million" count as unequal for now.
 - Matching ignores case, Unicode variants and the space between a number and its unit. A number must match whole, including its minus sign: 12 isn't found in 112, 12.5 or -12.
 - Matching looks for the printed string, so "1200" isn't found in "1,200", and "£4.2" is found in "£4.2m".
+
+### Notes to diagram
+`make_diagram` in `backend/boards/processing.py`, and `validate_diagram` in `backend/boards/diagram_output.py`.
+
+- **The browser sends the notes**, not Django from the saved scene, because autosave can be a few seconds behind. It sends each selected note's text under a short temporary ID, and the arrows drawn between them.
+- **Limits:** 2 to 30 notes of up to 1,000 characters, and 60 arrows. A request over them returns 400 and uses no call.
+- **Nothing is saved**, so there is no claim or attempt number as there is for a map. A lost answer costs one call and leaves nothing to repair.
+- The answer is `nodes` (`id`, `text` and `notes`, the IDs of the notes it came from) and `links` (`from_node`, `to_node`, and a `label` that can be empty). The browser gets the same shape, after these checks.
+- Invalid items are dropped one at a time, as for a map. Fewer than 2 valid boxes rejects the answer.
+- A box must name at least one real note. If it has a number that isn't in the notes it names, its text is replaced by those notes' own words: dropping it would also lose its arrows. A link's label is emptied if it has a number that was in nothing we sent. Units aren't compared, so "62 percent" passes for "62%", but so would a wrong unit.
+- The AI is never told a note's slide. The browser copies the source from the notes a box names, so the AI can't invent one.
+
+In the browser, `frontend/src/lib/diagram.ts` reads the selection and places the boxes, and `make-diagram.tsx` has the button and adds the result to the canvas.
+- **A note is any selected text**, in a box or on its own. Arrows between two selected notes are sent even if they aren't selected. Freehand drawings are ignored.
+- **A box keeps the "Slide 7" link** if its notes share one card and slide. With several, it only names the slides, because an Excalidraw element has one link.
+- **dagre places the boxes**, with the same function as the map. The arrows are attached, so they follow a box that is moved.
+- **The diagram goes to the right of the notes**, lower if something is in the way. It is one step to undo. The canvas moves to it, unless the user is typing or drawing. It isn't selected, because Excalidraw's style panel would open over it.
+- **Cancel only stops waiting.** Django finishes, and the call still counts. Leaving the board does the same.
+- Notes that ended up in no box are named in a message.
+- A read-only board has no button.
 
 ## Sign-in
 The browser sends Clerk's session token as `Authorization: Bearer <token>`. Django checks it in `users/authentication.py`, then finds or creates the user from `sub`.
@@ -223,9 +245,11 @@ The browser sends Clerk's session token as `Authorization: Bearer <token>`. Djan
 - Processing returns 200 with the document's `status` and `error_code`, also when it failed or another request is already working on it. A board without a PDF returns 404.
 - `GET /api/boards/{id}/document` returns the same two fields, and changes nothing. It also returns 404 for a board without a PDF.
 - `GET /api/boards/{id}/map` returns `cards`, `links` and `weak_spots`. Each card holds its figures, and slides are given by number. Links and weak spots refer to cards and figures by ID. It returns 409 until the map is ready.
+- `POST /api/boards/{id}/diagram` takes `notes` (`id`, `text`) and `arrows` (`from_note`, `to_note`, `label`), and returns `nodes` and `links`. If Gemini fails or its answer is unusable, it returns 503 with a `detail` to show the user. The board doesn't need a PDF.
 - `GET /api/boards/{id}/pdf-url` returns `url`. Django signs it without asking Neon, and the browser downloads the PDF straight from storage. Until it expires, anyone who has the link can open the PDF without signing in.
 
-## Still open (step 3)
+## Still open
+- How good the diagrams are at the low thinking level. Two real calls on 24 December 2026 sent the same 6 notes and 1 arrow. The first (15 seconds) lost a box and every arrow, probably to the number check, so we changed the check and the prompt. The second (7 seconds) kept every note and drew 4 sensible arrows. Not tried with many notes.
 - How well the real model copies figures and finds mismatches. The first real call (24 December 2026, 5 pages, 37 seconds) accepted our schema and made a good map, but that document had no figures.
 - How long a 30-page PDF takes, against the 3-minute timeout
 - The project's real daily quota for `gemini-helium`

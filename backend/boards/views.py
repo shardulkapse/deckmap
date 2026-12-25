@@ -19,12 +19,15 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from . import pdf, processing, storage
+from .diagram_output import DiagramRejected
+from .gemini import GeminiError
 from .models import Board, CardLink, Document, Figure, Slide
 from .serializers import (
     BoardSerializer,
     BoardSummarySerializer,
     CardLinkSerializer,
     CardSerializer,
+    DiagramRequestSerializer,
     SceneSerializer,
     WeakSpotSerializer,
 )
@@ -65,6 +68,12 @@ class MapNotReady(APIException):
 class AiLimitReached(APIException):
     status_code = status.HTTP_429_TOO_MANY_REQUESTS
     default_code = "ai_limit_reached"
+
+
+class DiagramFailed(APIException):
+    status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    default_detail = "The diagram couldn't be made. Try again."
+    default_code = "diagram_failed"
 
 
 def get_board(request, board_id, boards=Board.objects):
@@ -274,3 +283,28 @@ class BoardPdfUrl(APIView):
     def get(self, request, board_id):
         board = get_board(request, board_id, Board.objects.defer("scene"))
         return Response({"url": storage.pdf_url(get_document(board).storage_key)})
+
+
+class BoardDiagram(APIView):
+    """Saves nothing. The browser adds the diagram to the canvas, and autosave keeps it."""
+
+    problems = {
+        "ai_busy": "Google's AI is busy. Wait a few minutes, then try again.",
+        "ai_timeout": "Google's AI took too long. Try again, or select fewer notes.",
+    }
+
+    def post(self, request, board_id):
+        get_editable_board(request, board_id)
+        serializer = DiagramRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            diagram = processing.make_diagram(request.user, **serializer.validated_data)
+        except processing.LimitReached as error:
+            raise AiLimitReached(str(error)) from error
+        except GeminiError as error:
+            logger.exception("Gemini failed for a diagram on board %s", board_id)
+            raise DiagramFailed(self.problems.get(error.code)) from error
+        except DiagramRejected as error:
+            logger.exception("The diagram for board %s was rejected", board_id)
+            raise DiagramFailed("The AI's answer couldn't be used. Try again.") from error
+        return Response(diagram.model_dump())
