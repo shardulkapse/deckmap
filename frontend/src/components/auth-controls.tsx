@@ -1,8 +1,10 @@
 "use client";
 
-import { Show, SignInButton, SignUpButton, UserButton } from "@clerk/nextjs";
+import { Show, SignInButton, useAuth, UserButton } from "@clerk/nextjs";
 import Link from "next/link";
+import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
+import { api } from "@/lib/api";
 
 export function AuthControls() {
   return (
@@ -11,9 +13,6 @@ export function AuthControls() {
         <SignInButton mode="modal">
           <Button variant="ghost">Sign in</Button>
         </SignInButton>
-        <SignUpButton mode="modal">
-          <Button>Sign up</Button>
-        </SignUpButton>
       </Show>
       <Show when="signed-in">
         <UserButton />
@@ -23,20 +22,22 @@ export function AuthControls() {
 }
 
 export function HomeCta() {
+  const { userId } = useAuth();
+
+  // Starts waking Django while the visitor reads. Nothing here needs the answer.
+  useEffect(() => {
+    api(async () => null, "/health").catch(() => {});
+  }, []);
+
+  // Visitors shouldn't have to wait for Clerk to load. Only approved accounts can
+  // upload, so this offers them the sample rather than signing up.
   return (
-    <>
-      <Show when="signed-out">
-        <SignUpButton mode="modal">
-          <Button size="lg" className="mt-4 px-4">
-            Sign up
-          </Button>
-        </SignUpButton>
-      </Show>
-      <Show when="signed-in">
-        <Button size="lg" className="mt-4 px-4" asChild>
-          <Link href="/boards">Your boards</Link>
-        </Button>
-      </Show>
-    </>
+    <Button size="lg" className="mt-4 px-4" asChild>
+      {userId ? (
+        <Link href="/boards">Your boards</Link>
+      ) : (
+        <Link href="/sample">Open the sample board</Link>
+      )}
+    </Button>
   );
 }

@@ -71,6 +71,7 @@ class BoardModelTests(TestCase):
         self.assertEqual(Board.objects.count(), 0)
 
 
+@override_settings(AI_ALLOWED_USERS=["user_a", "user_b"])
 class BoardApiTests(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -133,6 +134,14 @@ class BoardApiTests(TestCase):
             self.assertEqual(response.status_code, 200)
             self.assertTrue(response.json()["is_sample"])
 
+    def test_anyone_can_find_the_sample(self):
+        for client in (APIClient(), client_for(self.other_user)):
+            response = client.get("/api/sample")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json(), {"id": str(self.sample.id)})
+        self.sample.delete()
+        self.assertEqual(APIClient().get("/api/sample").status_code, 404)
+
     def test_a_bad_token_is_rejected_even_for_the_sample(self):
         response = APIClient().get(
             f"/api/boards/{self.sample.id}", headers={"Authorization": "Bearer junk"}
@@ -153,13 +162,32 @@ class BoardApiTests(TestCase):
         newer = Board.objects.create(owner=self.user, title="Newer")
         with CaptureQueriesContext(connection) as queries:
             response = self.client.get("/api/boards")
+        boards = response.json()["boards"]
         self.assertEqual(
-            [board["id"] for board in response.json()], [str(newer.id), str(self.board.id)]
+            [board["id"] for board in boards], [str(newer.id), str(self.board.id)]
         )
-        self.assertNotIn("scene", response.json()[0])
+        self.assertNotIn("scene", boards[0])
         # One query: more would mean a skipped column is being fetched per board.
         self.assertEqual(len(queries), 1)
         self.assertNotIn('"scene"', queries[0]["sql"])
+
+    def test_the_list_says_whether_i_can_create_boards(self):
+        for allowed in (True, False):
+            users = ["user_a"] if allowed else ["user_b"]
+            with self.subTest(allowed=allowed), override_settings(AI_ALLOWED_USERS=users):
+                self.assertIs(self.client.get("/api/boards").json()["can_create"], allowed)
+
+    @override_settings(AI_ALLOWED_USERS=[])
+    def test_an_account_that_is_not_approved_keeps_its_boards_but_not_the_ai(self):
+        send = self.requests(self.client, self.board.id)
+        for name in ("process", "diagram"):
+            with self.subTest(name):
+                response = send[name]()
+                self.assertEqual(response.status_code, 403)
+                self.assertIn("approved accounts", response.json()["detail"])
+        for name in ("open", "rename", "save"):
+            with self.subTest(name):
+                self.assertEqual(send[name]().status_code, 200)
 
     def test_opening_a_board_returns_its_scene(self):
         body = self.client.get(f"/api/boards/{self.board.id}").json()
@@ -287,16 +315,37 @@ class SimultaneousSaveTests(TransactionTestCase):
         self.assertEqual(board.scene_version, 1)
 
 
-class CreateTestBoardsTests(TestCase):
-    def test_it_adds_boards_for_an_existing_user(self):
-        user = get_user_model().objects.create(clerk_user_id="user_a")
-        call_command("create_test_boards", "user_a", stdout=StringIO())
-        self.assertEqual(user.boards.count(), 3)
+class SetSampleTests(TestCase):
+    def setUp(self):
+        self.user = get_user_model().objects.create(clerk_user_id="user_a")
 
-    def test_it_does_not_create_an_unknown_user(self):
-        with self.assertRaises(CommandError):
-            call_command("create_test_boards", "typo")
-        self.assertFalse(get_user_model().objects.exists())
+    def make_board(self, status):
+        board = Board.objects.create(owner=self.user, title="Notes")
+        Document.objects.create(
+            board=board, filename="a.pdf", storage_key="a", page_count=1, status=status
+        )
+        return board
+
+    def set_sample(self, board_id):
+        call_command("set_sample", board_id, stdout=StringIO())
+
+    def assert_sample(self, board):
+        self.assertEqual(Board.objects.get(is_sample=True), board)
+
+    def test_it_replaces_the_current_sample(self):
+        first, second = self.make_board("ready"), self.make_board("ready")
+        for board in (first, second, second):
+            self.set_sample(board.id)
+            self.assert_sample(board)
+
+    def test_a_board_that_cannot_be_shown_leaves_the_sample_alone(self):
+        sample = self.make_board("ready")
+        self.set_sample(sample.id)
+        without_pdf = Board.objects.create(owner=self.user, title="Empty")
+        for board_id in (self.make_board("failed").id, without_pdf.id, uuid.uuid4()):
+            with self.assertRaises(CommandError):
+                self.set_sample(board_id)
+        self.assert_sample(sample)
 
 
 def make_pdf(*pages, password=None):
@@ -325,6 +374,7 @@ def make_pdf(*pages, password=None):
     return file.getvalue()
 
 
+@override_settings(AI_ALLOWED_USERS=["user_a"])
 class UploadTests(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -413,6 +463,14 @@ class UploadTests(TestCase):
 
     def test_uploading_needs_sign_in(self):
         self.assertEqual(self.upload(client=APIClient()).status_code, 401)
+        self.assert_nothing_created()
+
+    def test_uploading_needs_an_approved_account(self):
+        # Reading the file would cost memory and time, so it must be refused first.
+        with patch.object(pdf, "read_slides") as read_slides:
+            response = self.upload(client=client_for(self.other_user))
+        self.assertEqual(response.status_code, 403)
+        read_slides.assert_not_called()
         self.assert_nothing_created()
 
     def test_text_postgres_cannot_store_is_removed(self):

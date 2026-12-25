@@ -110,7 +110,7 @@ The code is in `backend/boards/processing.py`.
 
 - A claim older than 5 minutes can be retried. That must stay longer than the 3-minute Gemini timeout plus the download and the save.
 - A ready document is never processed again.
-- Gunicorn needs threads and a timeout above its 30-second default.
+- Gunicorn has 4 threads, so a map doesn't block other requests, and a timeout above its 30-second default.
 
 A failed document can be retried. `error_code` is one of:
 - `pdf_unavailable`: the PDF couldn't be loaded from storage
@@ -174,6 +174,14 @@ Selecting a card opens `card-details.tsx` over the map, never over the notes. On
 - A Postgres advisory lock makes requests take turns to count and insert. Otherwise two could both take the last call.
 - Over the limit, the API returns 429, and a map's claim is undone.
 
+### Approved accounts
+Google's free tier can't be used to serve people in the UK, the EEA or Switzerland (terms checked December 2026). So only accounts listed in `AI_ALLOWED_USERS` can upload a PDF, make a map or make a diagram.
+- It is a list of Clerk user IDs in an environment variable. An empty list means nobody.
+- One permission class, `MayUseAiOrReadOnly` in `backend/boards/views.py`, guards the three endpoints. Anyone else gets a 403 with a `detail` to show. It runs before the body is read.
+- Making a map needs its own check, because opening a board with an unprocessed PDF calls Gemini.
+- Other accounts can still open, edit, rename and delete boards they already have.
+- **Limit:** the terms don't say how they treat a developer who lives in one of those places and uses their own app. The strict choice is an empty list on the live site.
+
 ### Checking the AI's answer
 `validate_map` in `backend/boards/map_output.py` takes the answer and the slide text, and uses no network or database. The answer is four flat lists (cards, links, figures, weak spots) joined by the AI's own temporary IDs.
 
@@ -204,6 +212,18 @@ In the browser, `frontend/src/lib/diagram.ts` reads the selection and places the
 - Notes that ended up in no box are named in a message.
 - A read-only board has no button.
 
+## The sample board
+An ordinary board with `is_sample` set, made from an invented PDF through the app itself. Its map isn't edited by hand, because it should show what the app really does.
+- The PDF is `docs/sample/Bike share in Port Ellery.pdf`, printed from `bike-share.html` beside it. It has two problems on purpose, for the map to find: first-year trips are 712,000 on slide 8 and 790,000 on slide 9, and slide 11 has no evidence.
+- `python manage.py set_sample <board_id>` makes a board the sample. It refuses a board whose map isn't ready.
+- The previous sample goes back to being an ordinary board of its owner. Both changes are in one transaction, and the old one is cleared first, because Postgres checks the unique index on every statement.
+- Close the board before running it. The sample refuses saves, so notes that weren't saved yet would be lost.
+- `/sample` is its fixed address. It asks `GET /api/sample` for the ID, without a token, and then opens the ordinary board page.
+- The home page calls `GET /api/health` when it opens, so Django starts waking while the visitor reads. That endpoint doesn't use the database.
+- Signed-out visitors get it as the main button on the home page. There is no "Sign up" there or in the header, because a new account can't upload. Clerk's sign-in window can still create one.
+- Render stops Django after 15 minutes without a visit, and waking it takes about a minute. After 5 seconds of loading, `frontend/src/components/waking-notice.tsx` explains the wait on `/sample`, on a board and on `/boards`.
+- Keep its PDF small, about 300 KB. Anyone can download it, and there is no limit on requests.
+
 ## Sign-in
 The browser sends Clerk's session token as `Authorization: Bearer <token>`. Django checks it in `users/authentication.py`, then finds or creates the user from `sub`.
 
@@ -215,13 +235,34 @@ The browser sends Clerk's session token as `Authorization: Bearer <token>`. Djan
 - A bad token is rejected even on public endpoints. Send a valid one or none.
 - Tokens are not checked with Clerk on each request, so one still works after sign-out until it expires.
 - Next.js protects no routes. Client components get a fresh token for each request, and Django guards the data.
-- Clerk production instances need a domain we own and don't work on `*.vercel.app` (checked December 2026). The free choice is the development instance, limited to 100 users. Decide in step 7.
+- Clerk production instances need a domain we own and don't work on `*.vercel.app` (checked December 2026). The free choice is the development instance, limited to 100 users. We use the development instance.
+
+## Deployment
+Django runs on Render's free plan and Next.js on Vercel's. Facts checked in December 2026.
+
+`render.yaml` holds Render's settings, without the secrets.
+- **Region:** Frankfurt, beside Neon. It can't be changed later.
+- **Memory:** 512 MB and a tenth of a CPU, so there is one Gunicorn process with 4 threads.
+- **Migrations run in the build command**, because the free plan has no pre-deploy command and no shell. The old version is still serving then, so a migration must not break it: add a column in one deploy, and remove an old one in a later deploy.
+- **Commands such as `set_sample` run from a laptop**, with `DATABASE_URL` pointing at the live database.
+- **Errors:** with `DEBUG` off, `settings.py` sends Django's own errors to Render's logs. By default they would be lost.
+- `manage.py check --deploy` gives three warnings that we leave. Render already redirects HTTP to HTTPS, we use tokens and no cookies, and HSTS adds little to an API that only our site calls.
+- A push to GitHub deploys both, even if tests fail. Run them first.
+
+First deployment:
+1. Render: New > Blueprint, and choose this repository. Fill in the values it asks for. Use `http://localhost:3000` as `CORS_ALLOWED_ORIGINS` for now. Don't add a payment card: without one, going over a free limit stops the service instead of costing money.
+2. Open `/api/health` on the address Render gives. It should say `ok`.
+3. Vercel: Add New > Project, choose this repository, and set the root directory to `frontend`. Add `NEXT_PUBLIC_API_URL` (Render's address, without a slash at the end) and the two Clerk keys. `NEXT_PUBLIC_` values are fixed when the site is built, so redeploy after changing one.
+4. Render: change `CORS_ALLOWED_ORIGINS` to Vercel's address, with `https://` and no slash at the end. Vercel's preview deployments have other addresses, so they can't call Django.
+5. Neon: make a branch for local work and put its connection string in `backend/.env`, so that local tests and migrations stay away from the live data.
+
+To check on the live site: the sample in a private window and on an iPhone, the first visit after 15 idle minutes, and uploading a 30-page PDF. If reading a PDF blocks the health check for 60 seconds, Render restarts Django.
 
 ## API
 
 | Endpoint | Purpose |
 |---|---|
-| `GET /api/boards` | List boards, without scenes |
+| `GET /api/boards` | List boards, without scenes, and whether the user can create one |
 | `POST /api/boards` | Upload a PDF as `file` in a multipart form; creates the board, document and slides |
 | `GET /api/boards/{id}` | Open a board |
 | `PATCH /api/boards/{id}` | Rename |
@@ -235,6 +276,9 @@ The browser sends Clerk's session token as `Authorization: Bearer <token>`. Djan
 | `GET /api/sample` | The sample board's ID |
 
 - Every request needs a verified Clerk token, except `GET /api/health`, `GET /api/sample` and `GET` requests for the sample board.
+- `GET /api/boards` returns `can_create` and `boards`. They come together so that the page needs one request, which matters while Render wakes up.
+- `GET /api/sample` returns `id`, or 404 if there is no sample.
+- `POST /api/boards`, `/process` and `/diagram` return 403 to an account that isn't approved, whether or not the board exists.
 - Someone else's board returns 404, not 403, with the same body as a missing one.
 - Without a token, any board but the sample returns 401, whether or not it exists.
 - The sample board rejects all writes with 403, even from its owner, and is left out of their board list.

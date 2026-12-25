@@ -16,6 +16,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { WakingNotice } from "@/components/waking-notice";
 import { api, errorMessage } from "@/lib/api";
 import type { Autosave, SaveStatus } from "@/lib/autosave";
 import type { Diagram } from "@/lib/diagram";
@@ -276,11 +277,14 @@ function Panes({
 }
 
 /** Shown in every state of the page, so there is always a way back. */
-function BoardBar({ children }: { children?: ReactNode }) {
+export function BoardBar({ children }: { children?: ReactNode }) {
+  const { isLoaded, userId } = useAuth();
+  // Visitors to the sample have no boards of their own.
+  const [href, label] = isLoaded && !userId ? ["/", "Home"] : ["/boards", "Your boards"];
   return (
     <div className="flex min-h-12 items-center gap-2 border-b bg-card px-4 sm:px-6">
       <Button variant="ghost" size="icon" className="-ml-2" asChild>
-        <Link href="/boards" aria-label="Your boards">
+        <Link href={href} aria-label={label}>
           <ArrowLeft strokeWidth={1.5} />
         </Link>
       </Button>
@@ -438,6 +442,7 @@ export function LoadingBoard() {
       </BoardBar>
       <div role="status" className="flex flex-1 flex-col">
         <span className="sr-only">Loading the board</span>
+        <WakingNotice />
         <Skeleton className="flex-1 rounded-none" />
       </div>
     </>

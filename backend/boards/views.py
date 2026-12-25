@@ -1,6 +1,7 @@
 import logging
 from pathlib import PurePath
 
+from django.conf import settings
 from django.core.exceptions import RequestDataTooBig
 from django.db import DataError, transaction
 from django.db.models import Prefetch, Q
@@ -14,7 +15,13 @@ from rest_framework.exceptions import (
     ValidationError,
 )
 from rest_framework.parsers import MultiPartParser
-from rest_framework.permissions import IsAuthenticatedOrReadOnly
+from rest_framework.permissions import (
+    SAFE_METHODS,
+    AllowAny,
+    BasePermission,
+    IsAuthenticated,
+    IsAuthenticatedOrReadOnly,
+)
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -76,6 +83,19 @@ class DiagramFailed(APIException):
     default_code = "diagram_failed"
 
 
+def may_use_ai(user):
+    return user.clerk_user_id in settings.AI_ALLOWED_USERS
+
+
+class MayUseAiOrReadOnly(BasePermission):
+    """List it after IsAuthenticated, which turns away anyone without an account."""
+
+    message = "Only approved accounts can upload PDFs or use the AI."
+
+    def has_permission(self, request, view):
+        return request.method in SAFE_METHODS or may_use_ai(request.user)
+
+
 def get_board(request, board_id, boards=Board.objects):
     """Finds a board this person may open: one of their own, or the sample."""
     signed_in = request.user.is_authenticated
@@ -99,6 +119,8 @@ def get_editable_board(request, board_id):
 
 
 class BoardList(APIView):
+    # Checked before the body is read, so a refused upload costs nothing.
+    permission_classes = [IsAuthenticated, MayUseAiOrReadOnly]
     parser_classes = [MultiPartParser]
 
     def get(self, request):
@@ -107,7 +129,12 @@ class BoardList(APIView):
             .defer("scene")
             .order_by("-updated_at")
         )
-        return Response(BoardSummarySerializer(boards, many=True).data)
+        return Response(
+            {
+                "can_create": may_use_ai(request.user),
+                "boards": BoardSummarySerializer(boards, many=True).data,
+            }
+        )
 
     def post(self, request):
         # Django has no limit on file size, so check before it reads the body. The
@@ -153,6 +180,16 @@ class BoardList(APIView):
             for number, text in enumerate(slides, start=1)
         )
         return board
+
+
+class SampleBoard(APIView):
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        board_id = Board.objects.filter(is_sample=True).values_list("id", flat=True).first()
+        if board_id is None:
+            raise NotFound("There is no sample board yet.")
+        return Response({"id": board_id})
 
 
 class BoardDetail(APIView):
@@ -234,6 +271,8 @@ class BoardDocument(APIView):
 
 
 class BoardProcess(APIView):
+    permission_classes = [IsAuthenticated, MayUseAiOrReadOnly]
+
     def post(self, request, board_id):
         board = get_editable_board(request, board_id)
         document = get_document(board)
@@ -287,6 +326,8 @@ class BoardPdfUrl(APIView):
 
 class BoardDiagram(APIView):
     """Saves nothing. The browser adds the diagram to the canvas, and autosave keeps it."""
+
+    permission_classes = [IsAuthenticated, MayUseAiOrReadOnly]
 
     problems = {
         "ai_busy": "Google's AI is busy. Wait a few minutes, then try again.",

@@ -105,13 +105,15 @@ test("the daily limit is reported and not tried again", async () => {
   assert.equal(calls.start, 1);
 });
 
-test("retrying over the daily limit reports the limit, not the earlier failure", async () => {
-  const { map, seen } = setUp({ loads: ["failed"], starts: [429] });
-  await settle();
-  map.retry();
-  await settle();
-  assert.deepEqual(seen, ["failed", "working", "not-started"]);
-});
+for (const status of [403, 429]) {
+  test(`a retry refused with ${status} reports that, not the earlier failure`, async () => {
+    const { map, seen } = setUp({ loads: ["failed"], starts: [status] });
+    await settle();
+    map.retry();
+    await settle();
+    assert.deepEqual(seen, ["failed", "working", "not-started"]);
+  });
+}
 
 test("a lost answer doesn't hide a map that is still being made", async () => {
   const { seen, calls } = setUp({

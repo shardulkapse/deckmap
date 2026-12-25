@@ -63,8 +63,10 @@ export function followMap({ load, start, onChange }: Options) {
       show(await start());
     } catch (error) {
       if (stopped) return;
-      // Over the daily limit. Looking again would show an earlier failure instead.
-      if (statusOf(error) === 429) return report({ status: "not-started", error });
+      // Not approved, or over the daily limit. Looking again would show an earlier
+      // failure instead.
+      const status = statusOf(error);
+      if (status === 403 || status === 429) return report({ status: "not-started", error });
       // The answer may have been lost after the work began, so look before giving up.
       const state = await load().catch(() => null);
       if (state && state.status !== "pending") show(state);

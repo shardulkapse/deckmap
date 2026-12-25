@@ -1,0 +1,43 @@
+# How Render runs Django. Next.js runs on Vercel. The steps are in docs/schema-and-api.md.
+services:
+  - type: web
+    name: deckmap-api
+    runtime: python
+    plan: free
+    region: frankfurt # Where Neon is. It can't be changed later.
+    rootDir: backend
+    # Migrations run here because the free plan has no other step for them. The old version
+    # is still serving at that point, so they must not break it.
+    buildCommand: pip install -r requirements.txt && python manage.py migrate --noinput
+    # One process, to fit in 512 MB. A map holds one of its threads for up to 3 minutes.
+    startCommand: gunicorn config.wsgi --workers 1 --threads 4 --timeout 240
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.17
+      - key: ALLOWED_HOSTS
+        value: .onrender.com
+      - key: SECRET_KEY
+        generateValue: true
+      # Render asks for the rest when it first reads this file. They are explained in
+      # backend/.env.example.
+      - key: DATABASE_URL
+        sync: false
+      - key: CLERK_JWKS_URL
+        sync: false
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false
+      - key: AI_ALLOWED_USERS
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: AWS_ENDPOINT_URL_S3
+        sync: false
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
+      - key: AWS_REGION
+        sync: false
+      - key: STORAGE_BUCKET
+        sync: false

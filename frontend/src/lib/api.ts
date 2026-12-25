@@ -46,8 +46,8 @@ export function errorMessage(error: unknown) {
     return "Can't reach Deckmap. Check your connection and try again.";
   }
   if (error.status === 401) return "Your sign-in wasn't accepted. Sign in again.";
-  // Django says which daily limit was reached, or which service is down.
+  // Django says what isn't allowed, which daily limit was reached, or what is down.
   const { detail } = (error.body ?? {}) as { detail?: string };
-  if ((error.status === 429 || error.status === 503) && detail) return detail;
+  if ([403, 429, 503].includes(error.status) && detail) return detail;
   return `Something went wrong (error ${error.status}). Try again.`;
 }

@@ -9,9 +9,11 @@ from .views import (
     BoardPdfUrl,
     BoardProcess,
     BoardScene,
+    SampleBoard,
 )
 
 urlpatterns = [
+    path("sample", SampleBoard.as_view()),
     path("boards", BoardList.as_view()),
     path("boards/<uuid:board_id>", BoardDetail.as_view()),
     path("boards/<uuid:board_id>/scene", BoardScene.as_view()),

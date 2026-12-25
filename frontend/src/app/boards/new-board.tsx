@@ -27,16 +27,14 @@ import { api, ApiError, errorMessage } from "@/lib/api";
 import type { BoardSummary } from "./board-list";
 import { pdfProblem } from "./pdf-file";
 
-/** Shown only to people who are signed in. */
+/** Show it only to accounts that Django says can create boards. */
 export function NewBoard({ variant }: Pick<ComponentProps<typeof Button>, "variant">) {
-  const { userId } = useAuth();
   const [open, setOpen] = useState(false);
 
   // Next.js hides a page you leave rather than unmounting it, which would
   // keep the dialog open for when you come back.
   useLayoutEffect(() => () => setOpen(false), []);
 
-  if (!userId) return null;
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>

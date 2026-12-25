@@ -44,6 +44,7 @@ def gemini_response(answer=ANSWER, http_status=200, status="completed"):
 
 class ProcessingTestData:
     def setUp(self):
+        self.enterContext(override_settings(AI_ALLOWED_USERS=["user_a", "user_b"]))
         self.user = get_user_model().objects.create(clerk_user_id="user_a")
         self.other_user = get_user_model().objects.create(clerk_user_id="user_b")
         self.document = self.make_document(self.user)

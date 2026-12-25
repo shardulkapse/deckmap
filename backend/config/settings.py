@@ -30,6 +30,20 @@ GEMINI_API_KEY = env("GEMINI_API_KEY")
 DEBUG = env.bool("DEBUG", default=False)
 ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=[])
 
+# Clerk user IDs that may upload PDFs and use the AI. Google's free tier can't serve
+# users in the UK, the EEA or Switzerland, so nobody can unless listed.
+AI_ALLOWED_USERS = env.list("AI_ALLOWED_USERS", default=[])
+
+if not DEBUG:
+    # Without this, Django's own errors, such as the reason for a 500, are only emailed to
+    # admins, and there are none. Render keeps what is printed.
+    LOGGING = {
+        "version": 1,
+        "disable_existing_loggers": False,
+        "handlers": {"console": {"class": "logging.StreamHandler"}},
+        "loggers": {"django": {"handlers": ["console"], "level": "ERROR"}},
+    }
+
 # Reuse a connection for up to a minute rather than opening one per request.
 # Neon closes connections when it sleeps, so check each one before reusing it.
 DATABASES["default"]["CONN_MAX_AGE"] = 60

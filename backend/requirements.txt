@@ -8,3 +8,4 @@ boto3==1.45.8
 pypdf==7.4.2
 pydantic==2.14.4
 urllib3==2.8.1
+gunicorn==27.0.1

@@ -55,7 +55,7 @@ From `backend/`, with `.venv` active:
 - `python manage.py runserver`
 - `python manage.py test`
 - `python manage.py makemigrations --check`
-- `python manage.py create_test_boards <clerk_user_id>` (until step 3 creates boards from PDFs)
+- `python manage.py set_sample <board_id>` (makes a board the public sample)
 
 From `frontend/`:
 - `npm run dev`
@@ -74,6 +74,16 @@ Run the backend and frontend tests, the lint and the build before calling a chan
 5. Done: dragging cards into notes
 6. Done: notes to diagram, and image export
 7. Tests, deployment, sample board and README
+
+### Step 7 in detail
+
+- Done: approved accounts and the sample's backend. Only accounts in `AI_ALLOWED_USERS` can upload or use the AI. `GET /api/sample`, and `set_sample` to choose the board.
+- Done: the sample's screens: the `/sample` page (`frontend/src/app/sample/`), the home page button, and a message while Render wakes up (`frontend/src/components/waking-notice.tsx`).
+- Done: the sample's PDF (`docs/sample/`).
+- Next: upload it, add notes and a diagram, and run `set_sample`.
+- Done: files for deployment (`render.yaml`, Gunicorn and error logging). Not deployed yet. The steps are under "Deployment" in `docs/schema-and-api.md`.
+- Then: deploy, test the live site, and write the README.
+- To check once deployed: what the browser's requests get while Render wakes up. Render doesn't document it.
 
 ### Step 6 in detail
 
@@ -101,13 +111,13 @@ Run the backend and frontend tests, the lint and the build before calling a chan
 - Done: processing. `POST /api/boards/{id}/process` claims the document, checks the daily limits, calls Gemini and saves the map (`backend/boards/processing.py`, `backend/boards/gemini.py`). Tried once with the real Gemini, on a PDF without figures.
 - Done: processing status on the board. Opening a board starts its map (`frontend/src/lib/map-progress.ts`, `frontend/src/app/boards/[id]/map-status.tsx`).
 
-Gemini's free tier can't serve users in the EEA, Switzerland or the UK (terms checked December 2026). Before deploying in step 7, limit uploads to approved accounts; the public demo is the sample board.
+Gemini's free tier can't serve users in the EEA, Switzerland or the UK (terms checked December 2026). So only approved accounts can use the AI, and the public demo is the sample board.
 
 ### Step 2 in detail
 
 - Done: project setup, and the `users` and `boards` tables
 - Done: Clerk token check in Django (`backend/users/authentication.py`; rules in `docs/schema-and-api.md`)
 - Done: Clerk sign-in in Next.js, sending the token to Django
-- Done: board endpoints (list, open, rename, delete, save scene) with ownership tests (`backend/boards/views.py`). `GET /api/sample` waits until step 7, when there is a sample to return.
+- Done: board endpoints (list, open, rename, delete, save scene) with ownership tests (`backend/boards/views.py`).
 - Done: the board list at `/boards`, with rename and delete. `frontend/src/lib/api.ts` makes every call to Django.
 - Done: the Excalidraw canvas at `/boards/[id]`, with autosave and handling for the 409 conflict (`frontend/src/lib/autosave.ts`). A new board's scene is `{}`.
