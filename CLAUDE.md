@@ -80,10 +80,12 @@ Run the backend and frontend tests, the lint and the build before calling a chan
 - Done: approved accounts and the sample's backend. Only accounts in `AI_ALLOWED_USERS` can upload or use the AI. `GET /api/sample`, and `set_sample` to choose the board.
 - Done: the sample's screens: the `/sample` page (`frontend/src/app/sample/`), the home page button, and a message while Render wakes up (`frontend/src/components/waking-notice.tsx`).
 - Done: the sample's PDF (`docs/sample/`).
-- Next: upload it, add notes and a diagram, and run `set_sample`.
-- Done: files for deployment (`render.yaml`, Gunicorn and error logging). Not deployed yet. The steps are under "Deployment" in `docs/schema-and-api.md`.
-- Then: deploy, test the live site, and write the README.
-- To check once deployed: what the browser's requests get while Render wakes up. Render doesn't document it.
+- Done: the sample's map, which has both planted problems, and its notes.
+- Next: its diagram, then `set_sample`.
+- Done: deployed to https://deckmap.vercel.app and https://deckmap-api.onrender.com. Uploads and the AI are off there. The steps are under "Deployment" in `docs/schema-and-api.md`.
+- Done: `README.md`, without a screenshot of the sample.
+- Then: add the screenshot, give local work its own Neon branch, and finish the checks on the live site.
+- To check on the live site: what the browser's requests get while Render wakes up. Render doesn't document it.
 
 ### Step 6 in detail
 

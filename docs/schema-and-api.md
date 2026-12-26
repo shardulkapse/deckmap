@@ -188,6 +188,7 @@ Google's free tier can't be used to serve people in the UK, the EEA or Switzerla
 - The whole answer is rejected only if it is broken JSON or has fewer than 3 valid cards. Otherwise each invalid item is dropped on its own, along with anything that refers to it.
 - An item is invalid if a field is missing, empty or too long for its column, if it names a slide or card that doesn't exist, or if it repeats an ID or a link.
 - A figure that isn't in the text of its cited slide is kept with `confirmed` set to false.
+- A bracket left open in a figure's label is closed, because Gemini sometimes leaves off the last one.
 - A figure mismatch needs two confirmed figures on different slides with unequal values. "1,200" equals "1200", and "4.20" equals "4.2". "£4.2m" and "£4.2 million" count as unequal for now.
 - Matching ignores case, Unicode variants and the space between a number and its unit. A number must match whole, including its minus sign: 12 isn't found in 112, 12.5 or -12.
 - Matching looks for the printed string, so "1200" isn't found in "1,200", and "£4.2" is found in "£4.2m".

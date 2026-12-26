@@ -121,6 +121,20 @@ class ValidateMapTests(SimpleTestCase):
         result = check(figures=[figure("f1", "£9m", confirmed=True)])
         self.assertFalse(result.figures[0].confirmed)
 
+    def test_an_open_bracket_in_a_label_is_closed(self):
+        labels = {
+            "Cost (per trip": "Cost (per trip)",
+            "Cost (per trip)": "Cost (per trip)",
+            "1) Cost": "1) Cost",
+            "(" + "a" * 198: "(" + "a" * 198 + ")",
+        }
+        for label, closed in labels.items():
+            with self.subTest(label[:20]):
+                result = check(figures=[figure("f1", "12%", label=label)])
+                self.assertEqual(result.figures[0].label, closed)
+        # Closing it would make it too long for the column.
+        self.assertEqual(check(figures=[figure("f1", "12%", label="(" + "a" * 199)]).figures, [])
+
     def test_only_the_invalid_figures_are_dropped(self):
         bad = [
             figure("x", "12%", slide=9),

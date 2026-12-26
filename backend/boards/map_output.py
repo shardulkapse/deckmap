@@ -23,6 +23,11 @@ def reject_null_characters(text):
     return text
 
 
+def close_brackets(text):
+    """Gemini sometimes leaves off the last bracket, as in "Cost per trip (excluding fares"."""
+    return text + ")" * (text.count("(") - text.count(")"))
+
+
 Text = Annotated[
     str,
     StringConstraints(strip_whitespace=True, min_length=1),
@@ -51,7 +56,8 @@ class FigureOutput(BaseModel):
     id: Text
     card: Text
     slide: int
-    label: ShortText
+    # The length is checked last, because closing a bracket makes the label longer.
+    label: Annotated[Text, AfterValidator(close_brackets), StringConstraints(max_length=200)]
     value: Value
 
 
