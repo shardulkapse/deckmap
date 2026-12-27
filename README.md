@@ -4,6 +4,8 @@ A note-taking workspace for understanding a document. Upload a PDF, and take not
 
 **[Open the sample board](https://deckmap.vercel.app/sample)**. It needs no sign-in. If nobody has visited for a while, the free server takes about a minute to wake up.
 
+![The sample board. Notes and a diagram are on the left. On the right, an open card on the map shows its slide and warns that two slides give different trip counts, 712,000 and 790,000.](docs/sample/board.png)
+
 ## What it does
 
 - **Map:** cards for the document's main points, joined by labelled arrows such as "supports" and "depends on".

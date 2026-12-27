@@ -257,7 +257,9 @@ First deployment:
 4. Render: change `CORS_ALLOWED_ORIGINS` to Vercel's address, with `https://` and no slash at the end. Vercel's preview deployments have other addresses, so they can't call Django.
 5. Neon: make a branch for local work and put its connection string in `backend/.env`, so that local tests and migrations stay away from the live data.
 
-To check on the live site: the sample in a private window and on an iPhone, the first visit after 15 idle minutes, and uploading a 30-page PDF. If reading a PDF blocks the health check for 60 seconds, Render restarts Django.
+Checked signed out on the live site on 27 December 2026: the sample opens, with its map and slides, and refuses changes.
+
+Still to check there: the sample on an iPhone, the first visit after 15 idle minutes, and uploading a 30-page PDF. If reading a PDF blocks the health check for 60 seconds, Render restarts Django.
 
 ## API
 
@@ -294,7 +296,7 @@ To check on the live site: the sample in a private window and on an iPhone, the 
 - `GET /api/boards/{id}/pdf-url` returns `url`. Django signs it without asking Neon, and the browser downloads the PDF straight from storage. Until it expires, anyone who has the link can open the PDF without signing in.
 
 ## Still open
-- How good the diagrams are at the low thinking level. Two real calls on 24 December 2026 sent the same 6 notes and 1 arrow. The first (15 seconds) lost a box and every arrow, probably to the number check, so we changed the check and the prompt. The second (7 seconds) kept every note and drew 4 sensible arrows. Not tried with many notes.
-- How well the real model copies figures and finds mismatches. The first real call (24 December 2026, 5 pages, 37 seconds) accepted our schema and made a good map, but that document had no figures.
+- How good the diagrams are at the low thinking level. Two real calls on 24 December 2026 sent the same 6 notes and 1 arrow. The first (15 seconds) lost a box and every arrow, probably to the number check, so we changed the check and the prompt. The second (7 seconds) kept every note and drew 4 sensible arrows. On the sample's 7 notes and 2 arrows (27 December), it kept both arrows and added none, so the diagram is nearly a copy of the notes. Not tried with many notes.
+- How well the real model copies figures and finds mismatches. The first real call (24 December 2026, 5 pages, 37 seconds) accepted our schema and made a good map, but that document had no figures. On the sample (26 December), all 35 figures matched their slides and it found both planted problems, but four labels had lost their closing bracket, which Django now adds.
 - How long a 30-page PDF takes, against the 3-minute timeout
 - The project's real daily quota for `gemini-helium`
